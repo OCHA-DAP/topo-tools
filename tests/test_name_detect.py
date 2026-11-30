@@ -7,6 +7,7 @@ from click.testing import CliRunner
 from topo_tools.api.name_detect import detect
 from topo_tools.cli.main import cli
 from topo_tools.core.name_detect._03_checks import _CHECKS
+from topo_tools.core.name_detect._macros import create_macros
 
 _FIELDS = {"name_field": "adm{n}_name", "code_field": "adm{n}_code"}
 
@@ -40,7 +41,8 @@ _EXPECTED = {
     "encoding-artifact": ("XY0201", "error"),
     "unnormalized-unicode": ("XY0202", "warn"),
     "invisible-character": ("XY0203", "warn"),
-    "case-outlier": ("XY0204", "warn"),
+    "case-outlier": ("XY0104", "warn"),
+    "all-capitals": ("XY0204", "warn"),
     "mixed-script": ("XY0205", "warn"),
     "placeholder-name": ("XY0206", "error"),
     "blank-name": ("XY0207", "error"),
@@ -117,6 +119,7 @@ def test_suggested_fixes(names_input, tmp_path):
     assert suggested["XY0201"] == "Ségou"
     assert suggested["XY0202"] == "Việt"
     assert suggested["XY0203"] == "Delta"
+    assert suggested["XY0204"] == "King Fahad Causway"
 
 
 def test_unsafe_repair_is_flagged_without_suggestion(tmp_path):
@@ -254,8 +257,74 @@ def test_accents_fold_only_against_unaccented_latin(tmp_path):
 def test_case_ignores_caseless_scripts_and_acronyms(tmp_path):
     mixed = ["Rho", "Chi", "Psi", "Tau", "Beta", "Delta", "Zeta", "Eta", "Mu", "Nu"]
     acronyms = ["S.P.S.M.", "KCCA", "UEP II", "BARMM"]
-    found = _report_for(tmp_path, [*mixed, "ქარელის", *acronyms, "CHARI BAGUIRMI"])
-    assert {n for k, n in found if k == "case-outlier"} == {"CHARI BAGUIRMI"}
+    found = _report_for(
+        tmp_path, [*mixed, "ქარელის", *acronyms, "CHARI BAGUIRMI", "omega"]
+    )
+    assert {n for k, n in found if k == "all-capitals"} == {"CHARI BAGUIRMI"}
+    assert {n for k, n in found if k == "case-outlier"} == {"omega"}
+
+
+def test_capitals_column_flags_short_names(tmp_path):
+    long = ["CHARI BAGUIRMI", "MAYO KEBBI EST", "HADJER LAMIS", "OUADDAÏ"]
+    names = [*long, "LAC", "SILA"]
+    path = tmp_path / "caps.parquet"
+    _write(
+        path, [("XY01", "North", f"XY01{i:02d}", n, "") for i, n in enumerate(names)]
+    )
+    out = tmp_path / "issues.csv"
+    detect(path, out, **_FIELDS)
+    rows = [r for r in _read(out) if r["kind"] == "all-capitals"]
+    assert len(rows) == 1
+    assert rows[0]["code_a"] is None
+    assert rows[0]["reason"] == "6 of 6 names in this column: all capitals"
+
+
+def test_capitals_suggestion_is_cleaned_first(tmp_path):
+    path = tmp_path / "caps.parquet"
+    rows = [
+        ("XY01", "North", f"XY01{i:02d}", n, f"اسم {i}") for i, n in enumerate(_FILLER)
+    ]
+    rows.append(("XY01", "North", "XY0199", "SAN  JOSÉ DE  LA MONTAÑA", "سان"))
+    _write(path, rows)
+    out = tmp_path / "issues.csv"
+    detect(path, out, **_FIELDS)
+    (row,) = [r for r in _read(out) if r["kind"] == "all-capitals"]
+    assert row["suggested"] == "San José de la Montaña"
+
+
+def test_abbreviation_column_not_flagged(tmp_path):
+    found = _report_for(tmp_path, ["WC", "EC", "KZN", "DC12", "NC061", "LIM"])
+    assert not {k for k, _ in found} & {"all-capitals", "case-outlier"}
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("GUÉRA", "Guéra"),
+        ("BARH EL GAZEL", "Barh El Gazel"),
+        ("EL CORAZÓN EL MORRO", "El Corazón El Morro"),
+        ("RETIRO DEL MONTE", "Retiro del Monte"),
+        ("SAN JOSÉ DE LA MONTAÑA", "San José de la Montaña"),
+        ("DE LA CRUZ", "De La Cruz"),
+        ("25 DE DICIEMBRE", "25 de Diciembre"),
+        ("ANSE-À-VEAU", "Anse-à-Veau"),
+        ("SANTA ROSA (CAB. EN LA BOCANA)", "Santa Rosa (Cab. En La Bocana)"),
+        ("PETITE RIVIERE DE L'ARTIBONITE", "Petite Riviere de l'Artibonite"),
+        ("N'DJAMENA", "N'Djamena"),
+        ("N’DJAMENA", "N’Djamena"),  # noqa: RUF001
+        ("NʼDJAMENA", "NʼDjamena"),  # noqa: RUF001
+        ("ΟΔΟΣ ΑΘΗΝΑΣ", "Οδος Αθηνας"),
+        ("KA'AGUY PO'I", "Ka'aguy Po'i"),
+        ("В'ЯЗОВЕ", "В'язове"),  # noqa: RUF001
+        ("1RE SECTION", "1re Section"),
+        ("VILLA II", "Villa II"),
+        ("EX-CIVIL", "Ex-Civil"),
+    ],
+)
+def test_name_title(name, expected):
+    with duckdb.connect() as conn:
+        create_macros(conn)
+        assert conn.execute("SELECT name_title(?)", [name]).fetchall()[0][0] == expected
 
 
 def test_mojibake_lookalike_is_not_flagged(tmp_path):

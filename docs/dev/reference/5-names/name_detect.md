@@ -47,7 +47,8 @@ sidebar:
   | `invisible-character` | warn | a format or control character, or a space other than U+0020; ZWNJ and ZWJ are allowed |
   | `unnormalized-unicode` | warn | NFC would compose characters (an accent stored as a separate character) |
   | `whitespace` | warn | leading, trailing or repeated spaces |
-  | `case-outlier` | warn | Latin, Cyrillic or Greek only, and all lower case or all capitals with one capitalised word of at least 6 letters or two of at least 3 (Roman numerals ignored), where at least 90% of the column's other cased names are mixed case |
+  | `case-outlier` | warn | Latin, Cyrillic or Greek only, and all lower case with at least 4 letters in a row, where at least 90% of the column's other cased names are mixed case |
+  | `all-capitals` | warn | Latin, Cyrillic or Greek only, no lower-case letter, and either one capitalised word of at least 6 letters or two of at least 3 (Roman numerals ignored), or any such name in a column where at least half the all-capitals names have one |
   | `mixed-script` | warn | one word with letters from more than one of Latin, Cyrillic and Greek |
   | `code-in-name` | warn | the name contains its own or its parent's code as a whole word (at least 3 characters, with a letter and a digit) |
 
@@ -57,12 +58,25 @@ sidebar:
   reported once, from the first column that matches.
 - A unit with `blank-name` MUST NOT be reported by another per-name kind in
   that column, and one with `encoding-artifact` MUST NOT also be reported as
-  `invisible-character`.
+  `invisible-character` or `all-capitals`.
 - `suggested` MUST hold the fixed name for `whitespace`,
   `invisible-character` and `unnormalized-unicode`, and for
   `encoding-artifact` only when re-encoding as cp1252 and decoding as UTF-8
   succeeds and gives only Latin letters, digits, spaces and common
-  punctuation.
+  punctuation. For `all-capitals` it MUST hold `name_title(name)`, and a
+  name equal to its `name_title` MUST NOT be reported.
+- `name_title(name)` MUST write each word as a capital followed by
+  lower-case letters, except:
+
+  | Word | Written |
+  | --- | --- |
+  | Roman numeral, I to XXXIX | unchanged |
+  | after an apostrophe (`'`, `’` or `ʼ`) following a word of 2 or more letters or a non-Latin letter | lower case |
+  | right after a digit | lower case |
+  | `de`, `del`, `y`, `of`, `and`, `à`, after a letter or digit, with the separator before it ending in a space, `-` or `(` | lower case |
+  | `la`, `las`, `los`, `lo`, `el`, `le`, `les`, one space after a word of the row above | lower case |
+  | `d` or `l` before an apostrophe, after a letter or digit | lower case |
+  | Greek `σ` at the end of a word | `ς` |
 - If one check fails, `name-detect` MUST still report the others, and MUST
   report the failure as a `check-failed` row (severity `error`) whose
   `reason` names the check and its error.

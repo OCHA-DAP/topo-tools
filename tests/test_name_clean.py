@@ -20,6 +20,7 @@ _NAMES = {
     "XY0106": "KING FAHAD CAUSWAY",
     "XY0107": "Alpha",
     "XY0108": "Alpha",
+    "XY0109": " CHARI  BAGUIRMI ",
 }
 
 _FIXED = {
@@ -27,6 +28,8 @@ _FIXED = {
     "XY0102": "Ségou",
     "XY0103": "Việt",
     "XY0104": "Delta",
+    "XY0106": "King Fahad Causway",
+    "XY0109": "Chari Baguirmi",
 }
 
 
@@ -81,7 +84,32 @@ def test_report_marks_fixed_rows(names_input, tmp_path):
     fixed = {r["code_a"] for r in report if r["fixed"]}
     assert fixed == set(_FIXED)
     open_kinds = {r["kind"] for r in report if not r["fixed"]}
-    assert open_kinds == {"case-outlier", "duplicate-name", "encoding-artifact"}
+    assert open_kinds == {"duplicate-name", "encoding-artifact"}
+
+
+def test_mixed_case_spelling_of_flagged_code_untouched(tmp_path):
+    path = tmp_path / "names.parquet"
+    rows = [*((f"XY01{i:02d}", n) for i, n in enumerate(_FILLER, start=20))]
+    rows += [("XY0101", "McAllen Town"), ("XY0101", "MCALLEN TOWN")]
+    values = ", ".join(
+        f"('XY01', 'North', '{c}', '{n}', ST_Point({i}, 0))"
+        for i, (c, n) in enumerate(rows)
+    )
+    with duckdb.connect() as conn:
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        conn.execute(f"""
+            COPY (SELECT * FROM (VALUES {values})
+                  AS v(adm1_code, adm1_name, adm2_code, adm2_name, geom))
+            TO '{path}'
+        """)
+    out = tmp_path / "clean.parquet"
+    clean(path, out, tmp_path / "issues.csv", **_FIELDS)
+    with duckdb.connect() as conn:
+        names = conn.execute(
+            f"SELECT list(adm2_name ORDER BY adm2_name) FROM '{out}' "
+            "WHERE adm2_code = 'XY0101'"
+        ).fetchall()[0][0]
+    assert names == ["McAllen Town", "Mcallen Town"]
 
 
 def test_default_paths(names_input):
