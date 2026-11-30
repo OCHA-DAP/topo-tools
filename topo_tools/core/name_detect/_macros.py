@@ -68,6 +68,8 @@ def _create_title_macros(conn: DuckDBPyConnection) -> None:
     """Create `name_title(s)`: an all-caps name in mixed case, word by word."""
     particles, articles = _sql_list(TITLE_PARTICLES), _sql_list(TITLE_ARTICLES)
     apostrophe = TITLE_APOSTROPHE_PATTERN
+    # U+02BC is a letter (Lm) but separates words like an apostrophe.
+    word = "[^\\P{L}\\x{2BC}]|\\p{M}"
     conn.execute("""--sql
         CREATE OR REPLACE MACRO name_title_started(t, n) AS
             n > 0 AND regexp_matches(array_to_string(t[1:n], ''), '[\\p{L}\\p{N}]')
@@ -80,7 +82,7 @@ def _create_title_macros(conn: DuckDBPyConnection) -> None:
     # t alternates letter runs and separators; i is a token's 1-based index.
     conn.execute(f"""--sql
         CREATE OR REPLACE MACRO name_title_word(t, i) AS CASE
-            WHEN NOT regexp_matches(t[i], '^[\\p{{L}}\\p{{M}}]') THEN t[i]
+            WHEN NOT regexp_matches(t[i], '^(?:{word})') THEN t[i]
             WHEN i > 2 AND regexp_full_match(t[i - 1], '{apostrophe}')
                  AND (length(t[i - 2]) > 1
                       OR NOT regexp_matches(t[i - 2], '\\p{{Latin}}'))
@@ -96,8 +98,10 @@ def _create_title_macros(conn: DuckDBPyConnection) -> None:
             ELSE upper(left(t[i], 1)) || lower(t[i][2:])
         END
     """)
-    tokens = "regexp_extract_all(s, '[\\p{L}\\p{M}]+|[^\\p{L}\\p{M}]+')"
+    tokens = f"regexp_extract_all(s, '(?:{word})+|(?:[^\\p{{L}}\\p{{M}}]|\\x{{2BC}})+')"
     conn.execute(f"""--sql
-        CREATE OR REPLACE MACRO name_title(s) AS array_to_string(list_transform(
-            {tokens}, lambda w, i: name_title_word({tokens}, i)), '')
+        CREATE OR REPLACE MACRO name_title(s) AS regexp_replace(
+            array_to_string(list_transform(
+                {tokens}, lambda w, i: name_title_word({tokens}, i)), ''),
+            '\\x{{3C3}}([^\\p{{L}}\\p{{M}}]|$)', '\u03c2\\1', 'g')
     """)

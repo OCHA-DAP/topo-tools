@@ -243,25 +243,25 @@ def _all_capitals(source: str) -> str:
     # A column of abbreviations has no long all-caps words, so it isn't flagged.
     return f"""--sql
         WITH c AS (
-            SELECT *, {_caps_lengths("name")} AS caps
+            SELECT *, {_caps_lengths("name")} AS caps, name_clean(name) AS cleaned
             FROM {_named(source)}
             WHERE {_letters_in("name", CONFUSABLE_SCRIPTS)}
               AND regexp_matches(name, '\\p{{Lu}}')
               AND NOT regexp_matches(name, '\\p{{Ll}}')
         ), o AS (
             SELECT *,
-                   regexp_matches(name, '\\p{{L}}{{{CASE_SHORT_WORD + 1}}}')
-                   AND {_has_long_caps("caps")} AS long_caps
+                   coalesce(regexp_matches(name, '\\p{{L}}{{{CASE_SHORT_WORD + 1}}}')
+                            AND {_has_long_caps("caps")}, false) AS long_caps
             FROM c
         ), share AS (
             SELECT level, name_column, avg(long_caps::INT) AS long_share
             FROM o GROUP BY ALL
         )
         SELECT 'all-capitals', level, name_column, code, name, NULL, NULL,
-               name_title(name), 'all capitals'
+               name_title(cleaned), 'all capitals'
         FROM o JOIN share USING (level, name_column)
         WHERE (long_caps OR long_share >= {CAPS_COLUMN_SHARE})
-          AND name_title(name) <> name
+          AND name_title(cleaned) <> cleaned
     """
 
 

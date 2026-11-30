@@ -279,6 +279,19 @@ def test_capitals_column_flags_short_names(tmp_path):
     assert rows[0]["reason"] == "6 of 6 names in this column: all capitals"
 
 
+def test_capitals_suggestion_is_cleaned_first(tmp_path):
+    path = tmp_path / "caps.parquet"
+    rows = [
+        ("XY01", "North", f"XY01{i:02d}", n, f"اسم {i}") for i, n in enumerate(_FILLER)
+    ]
+    rows.append(("XY01", "North", "XY0199", "SAN  JOSÉ DE  LA MONTAÑA", "سان"))
+    _write(path, rows)
+    out = tmp_path / "issues.csv"
+    detect(path, out, **_FIELDS)
+    (row,) = [r for r in _read(out) if r["kind"] == "all-capitals"]
+    assert row["suggested"] == "San José de la Montaña"
+
+
 def test_abbreviation_column_not_flagged(tmp_path):
     found = _report_for(tmp_path, ["WC", "EC", "KZN", "DC12", "NC061", "LIM"])
     assert not {k for k, _ in found} & {"all-capitals", "case-outlier"}
@@ -299,6 +312,8 @@ def test_abbreviation_column_not_flagged(tmp_path):
         ("PETITE RIVIERE DE L'ARTIBONITE", "Petite Riviere de l'Artibonite"),
         ("N'DJAMENA", "N'Djamena"),
         ("N’DJAMENA", "N’Djamena"),  # noqa: RUF001
+        ("NʼDJAMENA", "NʼDjamena"),  # noqa: RUF001
+        ("ΟΔΟΣ ΑΘΗΝΑΣ", "Οδος Αθηνας"),
         ("KA'AGUY PO'I", "Ka'aguy Po'i"),
         ("В'ЯЗОВЕ", "В'язове"),  # noqa: RUF001
         ("1RE SECTION", "1re Section"),
