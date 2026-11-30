@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.4] - 2026-11-30
+
+### Added
+
+- `name-detect` reports a name written all in capitals as `all-capitals`,
+  with a mixed-case suggestion. A level written in capitals throughout is
+  reported as one column row. A column of abbreviations is skipped.
+- `name-clean` puts `all-capitals` names in mixed case. Linking words such
+  as `de`, `del` and `y` stay lower case inside a name, as does an article
+  right after one (`San José de la Montaña`). Roman numerals stay in
+  capitals.
+
+### Changed
+
+- `case-outlier` reports all-lower-case names only. All-caps names are
+  reported as `all-capitals`.
+
 ## [0.26.3] - 2026-11-28
 
 ### Fixed
@@ -1198,7 +1215,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.3...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.4...HEAD
+[0.26.4]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.3...v0.26.4
 [0.26.3]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.2...v0.26.3
 [0.26.2]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.0...v0.26.1
