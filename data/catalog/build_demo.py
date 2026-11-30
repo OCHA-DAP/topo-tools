@@ -62,7 +62,7 @@ NAMES = [
         "Capelle\u00a0aan\u00a0den\u00a0IJssel",
         "invisible-character",
     ),
-    ("GM0599", "Rotterdam", "ROTTERDAM", "case-outlier"),
+    ("GM0599", "Rotterdam", "ROTTERDAM", "all-capitals"),
     (
         "GM0352",
         "Wijk bij Duurstede",
@@ -75,6 +75,7 @@ NAME_FIXES = {
     "unnormalized-unicode",
     "whitespace",
     "invisible-character",
+    "all-capitals",
 }
 # CBS StatLine "Gebieden in Nederland 2025"; Code_28/Naam_29 are its Provincies group.
 GEBIEDEN = "https://opendata.cbs.nl/ODataApi/odata/86059NED/TypedDataSet?$format=json&$select=RegioS,Code_28,Naam_29"
