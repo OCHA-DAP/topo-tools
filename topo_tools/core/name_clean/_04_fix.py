@@ -53,6 +53,7 @@ def main(conn: DuckDBPyConnection, name: str) -> None:
                 SELECT code_a FROM "{name}_03"
                 WHERE kind = 'all-capitals' AND name_column = ?
             )
+              AND NOT regexp_matches({col}, '\\p{{Ll}}')
         """,
             [name_column],
         )

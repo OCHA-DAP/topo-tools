@@ -87,6 +87,31 @@ def test_report_marks_fixed_rows(names_input, tmp_path):
     assert open_kinds == {"duplicate-name", "encoding-artifact"}
 
 
+def test_mixed_case_spelling_of_flagged_code_untouched(tmp_path):
+    path = tmp_path / "names.parquet"
+    rows = [*((f"XY01{i:02d}", n) for i, n in enumerate(_FILLER, start=20))]
+    rows += [("XY0101", "McAllen Town"), ("XY0101", "MCALLEN TOWN")]
+    values = ", ".join(
+        f"('XY01', 'North', '{c}', '{n}', ST_Point({i}, 0))"
+        for i, (c, n) in enumerate(rows)
+    )
+    with duckdb.connect() as conn:
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        conn.execute(f"""
+            COPY (SELECT * FROM (VALUES {values})
+                  AS v(adm1_code, adm1_name, adm2_code, adm2_name, geom))
+            TO '{path}'
+        """)
+    out = tmp_path / "clean.parquet"
+    clean(path, out, tmp_path / "issues.csv", **_FIELDS)
+    with duckdb.connect() as conn:
+        names = conn.execute(
+            f"SELECT list(adm2_name ORDER BY adm2_name) FROM '{out}' "
+            "WHERE adm2_code = 'XY0101'"
+        ).fetchall()[0][0]
+    assert names == ["McAllen Town", "Mcallen Town"]
+
+
 def test_default_paths(names_input):
     clean(names_input, **_FIELDS)
     assert (names_input.parent / "names_cleaned.parquet").exists()
