@@ -6,7 +6,7 @@ Accepted.
 
 ## Context
 
-Some COD-AB levels are written entirely in capitals: TCD admin1 (all 23 names) and COL admin3 (31,874 of 31,880). `case-outlier` flags capitals only where at least 90% of a column is mixed case, so neither was reported, and `name-clean` left case for review. Capitalising every word gets most names right but misses the small linking words that publishers write in lower case. The same token is a particle in one language and a full word in another: `la`, `da` and `du` are lower case in Haiti, Mexico and Mozambique and capitalised syllables in Myanmar and Thailand. `el` and `al` are lower case in Spanish and capitalised in Arabic transliterations (`Oum El Bouaghi`). An apostrophe after a word is part of the word in Guarani and Ukrainian (`Ka'aguy`, `В'язове`) and an elision in French (`N'Djamena`, `de l'Artibonite`).
+Some COD-AB levels are written entirely in capitals: TCD admin1 (all 23 names) and COL admin3 (31,874 of 31,880 rows). `case-outlier` flags capitals only where at least 90% of a column is mixed case, so neither was reported, and `name-clean` left case for review. Capitalising every word gets most names right but misses the small linking words that publishers write in lower case. The same token is a particle in one language and a full word in another: `la`, `da` and `du` are lower case in Haiti, Mexico and Mozambique and capitalised syllables in Myanmar and Thailand. `el` and `al` are lower case in Spanish and capitalised in Arabic transliterations (`Oum El Bouaghi`). An apostrophe after a word is part of the word in Guarani and Ukrainian (`Ka'aguy`, `В'язове`) and an elision in French (`N'Djamena`, `de l'Artibonite`).
 
 ## Decision
 

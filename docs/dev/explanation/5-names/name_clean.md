@@ -22,4 +22,4 @@ are left for review, since no rule can tell which spelling is right.
 On the FAO GAUL admin2 layer (43,803 rows) it fixes 56 spacing and 9 NFC
 rows; running `name-detect` on the output reports only the 8 rows left for
 review. On portolan it puts TCD admin1 (23 names) and COL admin3 (31,778 of
-31,800 names) in mixed case.
+31,800 code and name pairs) in mixed case.

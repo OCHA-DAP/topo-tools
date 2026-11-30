@@ -71,11 +71,12 @@ sidebar:
   | Word | Written |
   | --- | --- |
   | Roman numeral, I to XXXIX | unchanged |
-  | after an apostrophe following a word of 2 or more letters or a non-Latin letter | lower case |
+  | after an apostrophe (`'`, `’` or `ʼ`) following a word of 2 or more letters or a non-Latin letter | lower case |
   | right after a digit | lower case |
   | `de`, `del`, `y`, `of`, `and`, `à`, after a letter or digit, with the separator before it ending in a space, `-` or `(` | lower case |
   | `la`, `las`, `los`, `lo`, `el`, `le`, `les`, one space after a word of the row above | lower case |
   | `d` or `l` before an apostrophe, after a letter or digit | lower case |
+  | Greek `σ` at the end of a word | `ς` |
 - If one check fails, `name-detect` MUST still report the others, and MUST
   report the failure as a `check-failed` row (severity `error`) whose
   `reason` names the check and its error.
