@@ -14,6 +14,7 @@ SEVERITY = {
     "unnormalized-unicode": WARN,
     "whitespace": WARN,
     "case-outlier": WARN,
+    "all-capitals": WARN,
     "mixed-script": WARN,
     "code-in-name": WARN,
 }
@@ -26,6 +27,7 @@ PER_NAME_KINDS = (
     "invisible-character",
     "unnormalized-unicode",
     "whitespace",
+    "all-capitals",
     "mixed-script",
     "code-in-name",
 )
@@ -40,6 +42,16 @@ SIBLING_FILLED_SHARE = 0.9
 MIXED_CASE_SHARE = 0.9
 CASE_LONG_WORD = 6
 CASE_SHORT_WORD = 3
+# all-capitals flags every all-caps name in a column where this share of them
+# passes the case-outlier word-length test, so abbreviation columns are skipped.
+CAPS_COLUMN_SHARE = 0.5
+
+# name_title() lowercases these words inside a name, and these articles
+# right after one of them.
+TITLE_PARTICLES = ("de", "del", "y", "of", "and", "à")
+TITLE_ARTICLES = ("la", "las", "los", "lo", "el", "le", "les")
+TITLE_ROMAN_NUMERAL_PATTERN = r"X{0,3}(IX|IV|V?I{0,3})"
+TITLE_APOSTROPHE_PATTERN = r"[\x{27}\x{2019}\x{2BC}]"
 
 # code-in-name matches whole tokens of codes holding a letter and a digit.
 CODE_IN_NAME_MIN_LENGTH = 3

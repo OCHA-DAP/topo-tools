@@ -5,6 +5,7 @@ from logging import getLogger
 from duckdb import DuckDBPyConnection
 
 from topo_tools.core.name_detect._constants import (
+    CAPS_COLUMN_SHARE,
     CASE_LONG_WORD,
     CASE_SHORT_WORD,
     CODE_IN_NAME_MIN_LENGTH,
@@ -194,28 +195,37 @@ def _whitespace(source: str) -> str:
     )
 
 
-def _case(source: str) -> str:
-    # Only bicameral scripts: Georgian, for one, is stored as lower case letters.
-    caps = f"""list_transform(list_filter(
-        regexp_split_to_array(name, '[^\\p{{L}}]+'),
+def _caps_lengths(column: str) -> str:
+    """Return SQL listing the length of each all-caps, non-Roman word in column."""
+    return f"""list_transform(list_filter(
+        regexp_split_to_array({column}, '[^\\p{{L}}]+'),
         lambda w: w = upper(w) AND w <> lower(w)
              AND NOT regexp_matches(w, '{ROMAN_NUMERAL_PATTERN}')),
         lambda w: length(w))"""
+
+
+def _has_long_caps(caps: str) -> str:
+    """Return SQL true for one capitalised word this long or two this short."""
+    return (
+        f"(list_max({caps}) >= {CASE_LONG_WORD} "
+        f"OR len(list_filter({caps}, lambda n: n >= {CASE_SHORT_WORD})) >= 2)"
+    )
+
+
+def _case(source: str) -> str:
+    # Only bicameral scripts: Georgian, for one, is stored as lower case letters.
     return f"""--sql
         WITH c AS (
             SELECT *,
                    regexp_matches(name, '\\p{{Lu}}') AS has_upper,
                    regexp_matches(name, '\\p{{Ll}}') AS has_lower,
-                   {caps} AS caps
+                   {_caps_lengths("name")} AS caps
             FROM {_named(source)} WHERE {_letters_in("name", CONFUSABLE_SCRIPTS)}
         ), o AS (
             -- An acronym is neither mixed case nor an outlier.
             SELECT *, has_upper <> has_lower
                       AND regexp_matches(name, '\\p{{L}}{{{CASE_SHORT_WORD + 1}}}')
-                      AND (NOT has_upper
-                           OR list_max(caps) >= {CASE_LONG_WORD}
-                           OR len(list_filter(
-                               caps, lambda n: n >= {CASE_SHORT_WORD})) >= 2)
+                      AND (NOT has_upper OR {_has_long_caps("caps")})
                       AS outlier
             FROM c
         ), share AS (
@@ -223,10 +233,35 @@ def _case(source: str) -> str:
             FROM o WHERE (has_upper AND has_lower) OR outlier GROUP BY ALL
         )
         SELECT 'case-outlier', level, name_column, code, name, NULL, NULL, NULL,
-               CASE WHEN has_upper THEN 'all capitals' ELSE 'all lower case' END
-               || ' where the column is mixed case'
+               'all lower case where the column is mixed case'
         FROM o JOIN share USING (level, name_column)
-        WHERE share.mixed >= {MIXED_CASE_SHARE} AND outlier
+        WHERE share.mixed >= {MIXED_CASE_SHARE} AND outlier AND NOT has_upper
+    """
+
+
+def _all_capitals(source: str) -> str:
+    # A column of abbreviations has no long all-caps words, so it isn't flagged.
+    return f"""--sql
+        WITH c AS (
+            SELECT *, {_caps_lengths("name")} AS caps
+            FROM {_named(source)}
+            WHERE {_letters_in("name", CONFUSABLE_SCRIPTS)}
+              AND regexp_matches(name, '\\p{{Lu}}')
+              AND NOT regexp_matches(name, '\\p{{Ll}}')
+        ), o AS (
+            SELECT *,
+                   regexp_matches(name, '\\p{{L}}{{{CASE_SHORT_WORD + 1}}}')
+                   AND {_has_long_caps("caps")} AS long_caps
+            FROM c
+        ), share AS (
+            SELECT level, name_column, avg(long_caps::INT) AS long_share
+            FROM o GROUP BY ALL
+        )
+        SELECT 'all-capitals', level, name_column, code, name, NULL, NULL,
+               name_title(name), 'all capitals'
+        FROM o JOIN share USING (level, name_column)
+        WHERE (long_caps OR long_share >= {CAPS_COLUMN_SHARE})
+          AND name_title(name) <> name
     """
 
 
@@ -275,6 +310,7 @@ _CHECKS = {
     "unnormalized-unicode": _unnormalized,
     "whitespace": _whitespace,
     "case-outlier": _case,
+    "all-capitals": _all_capitals,
     "mixed-script": _mixed_script,
     "code-in-name": _code_in_name,
 }
@@ -308,7 +344,8 @@ def main(conn: DuckDBPyConnection, name: str, *, debug: bool = False) -> None:
         WHERE i.code_a = d.code_a AND i.level = d.level
           AND i.name_column = d.name_column AND i.code_b IS NULL
           AND ((d.kind = 'blank-name' AND i.kind <> 'blank-name')
-               OR (d.kind = 'encoding-artifact' AND i.kind = 'invisible-character'))
+               OR (d.kind = 'encoding-artifact'
+                   AND i.kind IN ('invisible-character', 'all-capitals')))
     """)
     if not debug:
         for tmp in tmps:

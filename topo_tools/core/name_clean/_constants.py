@@ -6,4 +6,5 @@ FIXED_KINDS = (
     "invisible-character",
     "unnormalized-unicode",
     "encoding-artifact",
+    "all-capitals",
 )

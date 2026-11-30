@@ -20,7 +20,10 @@ def fixed_sql() -> str:
 
 
 def main(conn: DuckDBPyConnection, name: str) -> None:
-    """Rewrite each flagged unit's name as `name_clean(name)`, blanks untouched."""
+    """Rewrite each flagged unit's name as `name_clean(name)`, blanks untouched.
+
+    An all-capitals name is then put in mixed case with `name_title(name)`.
+    """
     kinds = ", ".join(f"'{k}'" for k in FIXED_KINDS)
     targets = conn.execute(f"""--sql
         SELECT DISTINCT f.name_column, l.code_column
@@ -40,6 +43,16 @@ def main(conn: DuckDBPyConnection, name: str) -> None:
                   AND name_column = ?
             )
               AND name_clean({col}) <> ''
+        """,
+            [name_column],
+        )
+        conn.execute(
+            f"""--sql
+            UPDATE "{name}_01" SET {col} = name_title({col})
+            WHERE {code}::VARCHAR IN (
+                SELECT code_a FROM "{name}_03"
+                WHERE kind = 'all-capitals' AND name_column = ?
+            )
         """,
             [name_column],
         )

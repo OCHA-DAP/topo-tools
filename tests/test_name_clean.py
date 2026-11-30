@@ -20,6 +20,7 @@ _NAMES = {
     "XY0106": "KING FAHAD CAUSWAY",
     "XY0107": "Alpha",
     "XY0108": "Alpha",
+    "XY0109": " CHARI  BAGUIRMI ",
 }
 
 _FIXED = {
@@ -27,6 +28,8 @@ _FIXED = {
     "XY0102": "Ségou",
     "XY0103": "Việt",
     "XY0104": "Delta",
+    "XY0106": "King Fahad Causway",
+    "XY0109": "Chari Baguirmi",
 }
 
 
@@ -81,7 +84,7 @@ def test_report_marks_fixed_rows(names_input, tmp_path):
     fixed = {r["code_a"] for r in report if r["fixed"]}
     assert fixed == set(_FIXED)
     open_kinds = {r["kind"] for r in report if not r["fixed"]}
-    assert open_kinds == {"case-outlier", "duplicate-name", "encoding-artifact"}
+    assert open_kinds == {"duplicate-name", "encoding-artifact"}
 
 
 def test_default_paths(names_input):
