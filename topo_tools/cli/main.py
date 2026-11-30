@@ -519,8 +519,9 @@ def name_clean(  # noqa: PLR0913, PLR0917
 
     Runs the same checks as name-detect, then fixes only what can't change
     a name's meaning: spacing, invisible characters, accents stored as
-    separate characters, and text read with the wrong encoding when the
-    repair is certain. Everything else stays as it is, for review.
+    separate characters, text read with the wrong encoding when the repair
+    is certain, and names written all in capitals. Everything else stays as
+    it is, for review.
     OUTPUT_FILE defaults to INPUT_FILE with a "_cleaned" suffix; ISSUES_FILE
     defaults to INPUT_FILE with a "_name_issues" suffix, as Parquet with
     each unit's geometry, with a "fixed" column marking what was fixed.

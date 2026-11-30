@@ -15,11 +15,14 @@ sidebar:
 ## Fixes
 
 - `name-clean` MUST fix only units reported as `whitespace`,
-  `invisible-character`, `unnormalized-unicode`, or `encoding-artifact` with
-  a `suggested` value, rewriting that name column as `name_clean(name)`, so
-  a name with several safe defects is fixed in one pass.
+  `invisible-character`, `unnormalized-unicode`, `encoding-artifact` or
+  `all-capitals` with a `suggested` value, rewriting that name column as
+  `name_clean(name)`, so a name with several safe defects is fixed in one
+  pass. It MUST then rewrite each `all-capitals` unit's name as
+  `name_title(name)`.
 - It MUST NOT change a name whose fixed value would be empty, and MUST NOT
-  change case, spelling, duplicates, codes or geometry.
+  change spelling, duplicates, codes or geometry, or the case of a name not
+  reported as `all-capitals`.
 
 ## Outputs
 

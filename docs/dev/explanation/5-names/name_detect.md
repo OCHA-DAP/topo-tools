@@ -15,7 +15,11 @@ names is left out (digits-only names, stray punctuation, near-duplicate
 spellings without a second signal), and each check skips the cases where its
 rule breaks: accents distinguish names in Vietnamese and vowel signs in
 Brahmic scripts, Georgian is stored as lower case, acronyms are capitals,
-and NFC reorders Myanmar marks without composing anything.
+and NFC reorders Myanmar marks without composing anything. A short
+all-capitals name such as `LAC` is flagged only in a column where at least
+half the all-capitals names have a long word. In portolan that share is 78%
+to 100% in columns written in capitals and 0% in abbreviation columns
+(`WC`, `DC12`, `LD1511`).
 
 ## Stages
 
@@ -26,11 +30,13 @@ and NFC reorders Myanmar marks without composing anything.
 | `_03_checks` | `{name}_03` | one SQL query per kind (`{name}_03_tmp{n}`), unioned |
 | `_04_outputs` | `{name}_04` | column rollup, blank-row merge, keys, severity; writes CSV or Parquet |
 
-`_03_checks` creates two macros (`core/name_detect/_macros.py`):
+`_03_checks` creates three macros (`core/name_detect/_macros.py`):
 `name_repair_mojibake(s)` re-encodes a name as cp1252 through a fixed byte
-table and decodes it as UTF-8, and `name_clean(s)` composes every safe fix
+table and decodes it as UTF-8, `name_clean(s)` composes every safe fix
 (mojibake repair, standard spaces, invisible characters removed, NFC,
-trimmed and collapsed spaces). `suggested` comes from these.
+trimmed and collapsed spaces), and `name_title(s)` puts an all-capitals
+name in mixed case, by rules measured on portolan (see `docs/adr/0160`).
+`suggested` comes from these.
 
 ## Real-data results
 

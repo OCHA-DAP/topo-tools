@@ -12,8 +12,8 @@ safe name problems and list the rest:
       admin3_name_fixes.parquet --name-field adm{n}_name --code-field adm{n}_code
 
 This fixes spacing, invisible characters, accents stored as separate
-characters, and text read with the wrong encoding when the repair is
-certain, marking those rows `fixed`. Keep this file: it records what
+characters, text read with the wrong encoding when the repair is certain,
+and names written all in capitals, marking those rows `fixed`. Keep this file: it records what
 `name-clean` changed. Open the report in QGIS or DuckDB and
 filter out the fixed rows. Each row names the unit by its code (`code_a`,
 and `code_b` for a pair). Fix every `error` row and review each `warn` row.

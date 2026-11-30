@@ -74,7 +74,8 @@ def clean(  # noqa: PLR0913
     """Fix the safe name defects of one coded admin layer, reporting every finding.
 
     Processes exactly one file per call. Only spacing, invisible characters,
-    NFC and verified encoding repairs are applied; the report marks them fixed.
+    NFC, verified encoding repairs and all-capitals names are fixed; the
+    report marks them fixed.
     """
     if step is not None and step not in _STEP_ORDER:
         msg = f"step must be one of {_STEP_ORDER}, got {step!r}"
