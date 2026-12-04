@@ -4,5 +4,7 @@
 TILE_DEG = 1.0
 # Tiles overlap by this much so a line cut at a tile edge still meets its node.
 TILE_MARGIN_DEG = 0.00001
-# Offset, in degrees, of the side probes that orient each line's left unit.
-PROBE_OFFSET_DEG = 0.000001
+# Half-length, in degrees, of the chord that measures a line's local direction.
+TANGENT_STEP_DEG = 0.000001
+# Points along each line that vote on which way it runs.
+SIDE_SAMPLES = 7

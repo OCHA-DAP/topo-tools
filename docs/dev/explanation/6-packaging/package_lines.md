@@ -52,7 +52,8 @@ fieldmaps Xinjiang layer). Cleaning the input first resolves the overlap.
    already contained in the finest level's own adjacency, so no per-level
    repeat is needed. Every ancestor code column survives as a
    constant-per-group attribute, used later for classification.
-2. Take each unit's `ST_Boundary`, cut each part over
+2. Take each unit's `ST_Boundary` after `ST_Normalize`, which turns every
+   ring so its unit's interior lies on its right, cut each part over
    `SUBDIVIDE_MAX_VERTICES` at its own vertices into runs of at most that
    many, and clip each run to every 1° tile (`TILE_DEG`) its bbox covers,
    widened by `TILE_MARGIN_DEG`, skipping the clip for a run already inside
@@ -69,7 +70,12 @@ fieldmaps Xinjiang layer). Cleaning the input first resolves the overlap.
 5. Snap same-label shared edges in one tile onto each other, clip edges
    back to their exact tile, move endpoints within tolerance onto the
    least one again (tile cuts differ by a rounding error), and line-merge
-   each label pair into atomic `LineString` rows.
+   each label pair into atomic `LineString` rows. Reverse any row that runs
+   mostly along its `left_fid` unit's own boundary runs, so that unit lies
+   on its left: at `SIDE_SAMPLES` points along the row, the row's direction
+   is compared with that of the nearest run of the unit (same fid, bbox
+   within `TILE_MARGIN_DEG`), and the majority decides. Sampling the whole
+   row keeps a spike or dangle at one end from deciding it.
 6. Classify every row: a shared row's depth is the coarsest detected level at which
    its two sides' own code columns first differ; an exterior row's depth
    is the coarsest detected level when that level has a single unit,
@@ -77,11 +83,8 @@ fieldmaps Xinjiang layer). Cleaning the input first resolves the overlap.
    coarser (`min(levels) - 1`) otherwise, so it never collides with a
    shared border between two units of the coarsest level (e.g. two adm0
    units in a multi-country file).
-   Swap a shared row's fids so the side whose code at that depth sorts
-   first is `left_fid`, then reverse any row whose `left_fid` unit lies to
-   its right: probes `PROBE_OFFSET_DEG` either side of the first segment's
-   midpoint decide, by the summed distance from each probe to the unit
-   meant for that side.
+   Swap a shared row's fids, and reverse its line, so the side whose code
+   at that depth sorts first is `left_fid` and still lies on its left.
 7. Raise `ValueError` if any finest-level fid is absent from every output
    row (as `left_fid` or `right_fid`), catching a fid silently dropped
    somewhere in the pipeline. A fid fully enclosed by neighbors (zero

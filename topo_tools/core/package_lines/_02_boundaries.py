@@ -7,7 +7,8 @@ from topo_tools.core.constants import SNAP_TOLERANCE, SUBDIVIDE_MAX_VERTICES
 from topo_tools.core.dissolve import _02_dissolve as dissolve_stage
 from topo_tools.core.duckdb_utils import bbox_columns_sql
 from topo_tools.core.package_lines._constants import (
-    PROBE_OFFSET_DEG,
+    SIDE_SAMPLES,
+    TANGENT_STEP_DEG,
     TILE_DEG,
     TILE_MARGIN_DEG,
 )
@@ -57,7 +58,7 @@ def _canonical_sides(
     levels: list[int],
     code_columns: list,
 ) -> None:
-    """Swap a shared row's fids so the left side's code at its depth sorts first."""
+    """Swap (and reverse) a shared row so the left code at its depth sorts first."""
     cases = "".join(
         f'WHEN {level} THEN [l."{col}", r."{col}"] '
         for level, col in zip(levels, code_columns, strict=True)
@@ -69,7 +70,7 @@ def _canonical_sides(
         CREATE OR REPLACE TABLE "{rows}" AS
         SELECT CASE WHEN swap THEN right_fid ELSE left_fid END AS left_fid,
                CASE WHEN swap THEN left_fid ELSE right_fid END AS right_fid,
-               depth, geom
+               depth, CASE WHEN swap THEN ST_Reverse(geom) ELSE geom END AS geom
         FROM (
             SELECT s.*, coalesce(
                        codes[1] IS NULL AND codes[2] IS NOT NULL
@@ -84,39 +85,68 @@ def _canonical_sides(
     """)
 
 
-def _orient_left(conn: DuckDBPyConnection, rows: str, dissolved: str) -> None:
-    """Reverse each row whose left unit lies to the right of its first segment."""
+def _orient_left(conn: DuckDBPyConnection, lines: str, runs: str) -> None:
+    """Reverse each line running mostly along its left unit's boundary runs."""
+    k, margin = SIDE_SAMPLES, TILE_MARGIN_DEG
     conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{rows}" AS
-        WITH seg AS (
-            SELECT *, sqrt(dx ** 2 + dy ** 2) AS len
-            FROM (
-                SELECT s.*, ST_X(p1) AS x1, ST_Y(p1) AS y1,
-                       ST_X(p2) - ST_X(p1) AS dx, ST_Y(p2) - ST_Y(p1) AS dy
-                FROM (
-                    SELECT *, ST_PointN(geom, 1) AS p1, ST_PointN(geom, 2) AS p2
-                    FROM "{rows}"
-                ) s
-            )
-        ),
-        probes AS (
-            SELECT left_fid, right_fid, depth, geom,
-                   ST_Point(x1 + dx / 2 - dy / len * e,
-                            y1 + dy / 2 + dx / len * e) AS lp,
-                   ST_Point(x1 + dx / 2 + dy / len * e,
-                            y1 + dy / 2 - dx / len * e) AS rp
-            FROM (SELECT *, least(len / 2, {PROBE_OFFSET_DEG}) AS e FROM seg)
-        )
-        SELECT s.left_fid, s.right_fid, s.depth,
-               CASE WHEN ST_Distance(a.geom, s.rp)
-                         + coalesce(ST_Distance(b.geom, s.lp), 0)
-                       < ST_Distance(a.geom, s.lp)
-                         + coalesce(ST_Distance(b.geom, s.rp), 0)
-               THEN ST_Reverse(s.geom) ELSE s.geom END AS geom
-        FROM probes s
-        JOIN "{dissolved}" a ON a.fid = s.left_fid
-        LEFT JOIN "{dissolved}" b ON b.fid = s.right_fid
+        CREATE OR REPLACE TABLE "{lines}" AS
+        SELECT row_number() OVER () AS rid, * FROM "{lines}"
     """)
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{lines}_tmp1" AS
+        SELECT rid, fid, i, m, ST_X(m) AS mx, ST_Y(m) AS my,
+               ST_X(q) - ST_X(p) AS dx, ST_Y(q) - ST_Y(p) AS dy
+        FROM (
+            SELECT rid, fid, i, ST_LineInterpolatePoint(geom, f) AS m,
+                   ST_LineInterpolatePoint(geom, greatest(f - d, 0)) AS p,
+                   ST_LineInterpolatePoint(geom, least(f + d, 1)) AS q
+            FROM (
+                SELECT rid, left_fid AS fid, geom, UNNEST(range({k})) AS i,
+                       (UNNEST(range({k})) + 0.5) / {k} AS f,
+                       least(0.5 / {k}, {TANGENT_STEP_DEG} / ST_Length(geom)) AS d
+                FROM "{lines}"
+            )
+        )
+    """)
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{lines}_tmp2" AS
+        SELECT row_number() OVER () AS bid, fid, geom, {bbox_columns_sql("geom")}
+        FROM (SELECT fid, UNNEST(ST_Dump(geom)).geom AS geom FROM "{runs}")
+    """)
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{lines}_tmp3" AS
+        SELECT s.rid, s.i, arg_min(r.bid, ST_Distance(r.geom, s.m)) AS bid
+        FROM "{lines}_tmp1" s
+        JOIN "{lines}_tmp2" r ON r.fid = s.fid
+          AND s.mx BETWEEN r.xmin - {margin} AND r.xmax + {margin}
+          AND s.my BETWEEN r.ymin - {margin} AND r.ymax + {margin}
+        GROUP BY s.rid, s.i
+    """)
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{lines}" AS
+        WITH tangents AS (
+            SELECT s.rid, s.dx, s.dy,
+                   ST_LineInterpolatePoint(r.geom, greatest(t - e, 0)) AS p,
+                   ST_LineInterpolatePoint(r.geom, least(t + e, 1)) AS q
+            FROM "{lines}_tmp1" s
+            JOIN "{lines}_tmp3" n USING (rid, i)
+            JOIN (
+                SELECT bid, geom, {TANGENT_STEP_DEG} / ST_Length(geom) AS e
+                FROM "{lines}_tmp2"
+            ) r USING (bid),
+            LATERAL (SELECT ST_LineLocatePoint(r.geom, s.m) AS t)
+        ),
+        votes AS (
+            SELECT rid, sum(sign(dx * (ST_X(q) - ST_X(p))
+                                 + dy * (ST_Y(q) - ST_Y(p)))) AS along
+            FROM tangents GROUP BY rid
+        )
+        SELECT l.left_fid, l.right_fid,
+               CASE WHEN v.along > 0 THEN ST_Reverse(l.geom) ELSE l.geom END AS geom
+        FROM "{lines}" l LEFT JOIN votes v USING (rid)
+    """)
+    for table in ["tmp1", "tmp2", "tmp3"]:
+        conn.execute(f'DROP TABLE "{lines}_{table}"')
 
 
 def _outer_depth(
@@ -248,7 +278,6 @@ def main(  # noqa: PLR0913
         LEFT JOIN "{dissolved}" r ON r.fid = s.right_fid
     """)
     _canonical_sides(conn, f"{name}_02_rows", dissolved, levels, code_columns)
-    _orient_left(conn, f"{name}_02_rows", dissolved)
 
     def _label(side: str, by_depth: dict[int, str]) -> str:
         cases = "".join(
@@ -377,7 +406,7 @@ def _clip_to_tile(margin: float) -> str:
 def _noded_lines(conn: DuckDBPyConnection, name: str, dissolved: str) -> None:
     """Node every unit boundary per grid tile, label each edge by its one or two units.
 
-    Writes `{name}_02_lines` (left_fid, right_fid NULL for an exterior edge, geom).
+    Writes `{name}_02_lines` (left_fid, right_fid, geom), left_fid's unit on its left.
     """
     tol = SNAP_TOLERANCE * 10
     margin = TILE_MARGIN_DEG
@@ -389,7 +418,9 @@ def _noded_lines(conn: DuckDBPyConnection, name: str, dissolved: str) -> None:
         WITH parts AS (
             SELECT fid, row_number() OVER () AS part, geom
             FROM (
-                SELECT fid, UNNEST(ST_Dump(ST_Boundary(geom))).geom AS geom
+                -- Normalized rings keep each unit's interior on their right.
+                SELECT fid,
+                       UNNEST(ST_Dump(ST_Boundary(ST_Normalize(geom)))).geom AS geom
                 FROM "{dissolved}"
             )
         ),
@@ -483,7 +514,6 @@ def _noded_lines(conn: DuckDBPyConnection, name: str, dissolved: str) -> None:
                CASE WHEN count(*) = 2 THEN max(fid) END AS right_fid
         FROM ranked WHERE rank <= 2 GROUP BY eid
     """)
-    conn.execute(f'DROP TABLE "{name}_02_tmp2"')
     # Each side's vertices go into the other's copy of a shared border.
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{name}_02_tmp5" AS
@@ -538,3 +568,5 @@ def _noded_lines(conn: DuckDBPyConnection, name: str, dissolved: str) -> None:
         WHERE NOT ST_IsEmpty(geom)
     """)
     conn.execute(f'DROP TABLE "{name}_02_tmp6"')
+    _orient_left(conn, f"{name}_02_lines", f"{name}_02_tmp2")
+    conn.execute(f'DROP TABLE "{name}_02_tmp2"')

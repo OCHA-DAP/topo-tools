@@ -9,8 +9,13 @@ from click.testing import CliRunner
 
 from topo_tools.api.package_lines import package_lines
 from topo_tools.cli.main import cli
+from topo_tools.core.duckdb_utils import bbox_columns_sql
 from topo_tools.core.package_lines import _02_boundaries as boundaries
-from topo_tools.core.package_lines._02_boundaries import _noded_lines, _snap_ends
+from topo_tools.core.package_lines._02_boundaries import (
+    _noded_lines,
+    _orient_left,
+    _snap_ends,
+)
 from topo_tools.core.schema_map._identity_names import generic_names_by_family
 
 
@@ -921,3 +926,24 @@ def test_coarse_border_one_row_per_run_left_side_first(tmp_path, case, reverse):
     assert shared == runs
     assert swapped == 0
     assert right_side == 0
+
+
+def test_orient_left_outvotes_a_spike_at_the_start():
+    """A spike into the unit at a line's start doesn't decide its direction."""
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial; SET geometry_always_xy = true")
+        conn.execute(f"""
+            CREATE TABLE runs AS SELECT 1 AS bid, 1 AS fid, geom,
+                   {bbox_columns_sql("geom")}
+            FROM (SELECT ST_Boundary(ST_Normalize(ST_GeomFromText(
+                'POLYGON((0 0,0 10,10 10,10 0,0 0))'))) AS geom)
+        """)
+        conn.execute("""
+            CREATE TABLE r AS SELECT 1 AS left_fid, NULL::INTEGER AS right_fid,
+                   ST_GeomFromText(
+                       'LINESTRING(5 0,5 1,5 0,0 0,0 10,10 10,10 0,5 0)'
+                   ) AS geom
+        """)
+        _orient_left(conn, "r", "runs")
+        start = conn.execute("SELECT ST_AsText(ST_PointN(geom, 2)) FROM r").fetchall()
+    assert start == [("POINT (10 0)",)]
