@@ -933,17 +933,36 @@ def test_orient_left_outvotes_a_spike_at_the_start():
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial; SET geometry_always_xy = true")
         conn.execute(f"""
-            CREATE TABLE runs AS SELECT 1 AS bid, 1 AS fid, geom,
+            CREATE TABLE runs AS SELECT 1 AS bid, 1 AS fid, 0 AS tx, 0 AS ty, geom,
                    {bbox_columns_sql("geom")}
             FROM (SELECT ST_Boundary(ST_Normalize(ST_GeomFromText(
-                'POLYGON((0 0,0 10,10 10,10 0,0 0))'))) AS geom)
+                'POLYGON((0 0,0 0.5,0.5 0.5,0.5 0,0 0))'))) AS geom)
         """)
         conn.execute("""
             CREATE TABLE r AS SELECT 1 AS left_fid, NULL::INTEGER AS right_fid,
-                   ST_GeomFromText(
-                       'LINESTRING(5 0,5 1,5 0,0 0,0 10,10 10,10 0,5 0)'
-                   ) AS geom
+                   ST_GeomFromText('LINESTRING(0.25 0,0.25 0.05,0.25 0,'
+                       || '0 0,0 0.5,0.5 0.5,0.5 0,0.25 0)') AS geom
         """)
         _orient_left(conn, "r", "runs")
         start = conn.execute("SELECT ST_AsText(ST_PointN(geom, 2)) FROM r").fetchall()
-    assert start == [("POINT (10 0)",)]
+    assert start == [("POINT (0.5 0)",)]
+
+
+def test_orient_left_turns_a_ring_shorter_than_the_tangent_step():
+    """A clockwise ring a few centimetres round still ends up counter-clockwise."""
+    ring = "100 0,100 2e-07,100.0000002 2e-07,100.0000002 0,100 0"
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial; SET geometry_always_xy = true")
+        conn.execute(f"""
+            CREATE TABLE runs AS SELECT 1 AS bid, 1 AS fid, 100 AS tx, 0 AS ty,
+                   geom, {bbox_columns_sql("geom")}
+            FROM (SELECT ST_Boundary(ST_Normalize(ST_GeomFromText(
+                'POLYGON(({ring}))'))) AS geom)
+        """)
+        conn.execute(f"""
+            CREATE TABLE r AS SELECT 1 AS left_fid, NULL::INTEGER AS right_fid,
+                   ST_GeomFromText('LINESTRING({ring})') AS geom
+        """)
+        _orient_left(conn, "r", "runs")
+        second = conn.execute("SELECT ST_AsText(ST_PointN(geom, 2)) FROM r").fetchall()
+    assert second == [("POINT (100.0000002 0)",)]

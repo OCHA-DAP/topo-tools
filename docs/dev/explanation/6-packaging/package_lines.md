@@ -73,8 +73,8 @@ fieldmaps Xinjiang layer). Cleaning the input first resolves the overlap.
    each label pair into atomic `LineString` rows. Reverse any row that runs
    mostly along its `left_fid` unit's own boundary runs, so that unit lies
    on its left: at `SIDE_SAMPLES` points along the row, the row's direction
-   is compared with that of the nearest run of the unit (same fid, bbox
-   within `TILE_MARGIN_DEG`), and the majority decides. Sampling the whole
+   is compared with that of the nearest run of the unit (same fid and
+   tile, bbox within `TILE_MARGIN_DEG`), and the majority decides. Sampling the whole
    row keeps a spike or dangle at one end from deciding it.
 6. Classify every row: a shared row's depth is the coarsest detected level at which
    its two sides' own code columns first differ; an exterior row's depth

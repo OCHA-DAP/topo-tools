@@ -95,6 +95,8 @@ def _orient_left(conn: DuckDBPyConnection, lines: str, runs: str) -> None:
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{lines}_tmp1" AS
         SELECT rid, fid, i, m, ST_X(m) AS mx, ST_Y(m) AS my,
+               floor(ST_X(m) / {TILE_DEG})::BIGINT AS tx,
+               floor(ST_Y(m) / {TILE_DEG})::BIGINT AS ty,
                ST_X(q) - ST_X(p) AS dx, ST_Y(q) - ST_Y(p) AS dy
         FROM (
             SELECT rid, fid, i, ST_LineInterpolatePoint(geom, f) AS m,
@@ -110,14 +112,15 @@ def _orient_left(conn: DuckDBPyConnection, lines: str, runs: str) -> None:
     """)
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{lines}_tmp2" AS
-        SELECT row_number() OVER () AS bid, fid, geom, {bbox_columns_sql("geom")}
-        FROM (SELECT fid, UNNEST(ST_Dump(geom)).geom AS geom FROM "{runs}")
+        SELECT row_number() OVER () AS bid, fid, tx, ty, geom,
+               {bbox_columns_sql("geom")}
+        FROM (SELECT fid, tx, ty, UNNEST(ST_Dump(geom)).geom AS geom FROM "{runs}")
     """)
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{lines}_tmp3" AS
         SELECT s.rid, s.i, arg_min(r.bid, ST_Distance(r.geom, s.m)) AS bid
         FROM "{lines}_tmp1" s
-        JOIN "{lines}_tmp2" r ON r.fid = s.fid
+        JOIN "{lines}_tmp2" r ON r.fid = s.fid AND r.tx = s.tx AND r.ty = s.ty
           AND s.mx BETWEEN r.xmin - {margin} AND r.xmax + {margin}
           AND s.my BETWEEN r.ymin - {margin} AND r.ymax + {margin}
         GROUP BY s.rid, s.i
@@ -131,7 +134,8 @@ def _orient_left(conn: DuckDBPyConnection, lines: str, runs: str) -> None:
             FROM "{lines}_tmp1" s
             JOIN "{lines}_tmp3" n USING (rid, i)
             JOIN (
-                SELECT bid, geom, {TANGENT_STEP_DEG} / ST_Length(geom) AS e
+                SELECT bid, geom,
+                       least({TANGENT_STEP_DEG} / ST_Length(geom), 0.25) AS e
                 FROM "{lines}_tmp2"
             ) r USING (bid),
             LATERAL (SELECT ST_LineLocatePoint(r.geom, s.m) AS t)
