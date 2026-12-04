@@ -77,6 +77,11 @@ fieldmaps Xinjiang layer). Cleaning the input first resolves the overlap.
    coarser (`min(levels) - 1`) otherwise, so it never collides with a
    shared border between two units of the coarsest level (e.g. two adm0
    units in a multi-country file).
+   Swap a shared row's fids so the side whose code at that depth sorts
+   first is `left_fid`, then reverse any row whose `left_fid` unit lies to
+   its right: probes `PROBE_OFFSET_DEG` either side of the first segment's
+   midpoint decide, by the summed distance from each probe to the unit
+   meant for that side.
 7. Raise `ValueError` if any finest-level fid is absent from every output
    row (as `left_fid` or `right_fid`), catching a fid silently dropped
    somewhere in the pipeline. A fid fully enclosed by neighbors (zero
@@ -92,7 +97,11 @@ fieldmaps Xinjiang layer). Cleaning the input first resolves the overlap.
    (e.g. `a_pcode`/`b_pcode`, `a_name`/`b_name`), then drop
    `left_fid`/`right_fid` from the final output: `fid` is a fresh
    `row_number()` per run, not a stable identifier a caller could join
-   back against their own data, while the resolved identity is.
+   back against their own data, while the resolved identity is. Rows
+   sharing every `a_*`/`b_*` value and depth then merge with a
+   direction-preserving `ST_LineMerge(ST_Collect(...), true)` into one
+   `LineString` per contiguous run, so a coarse border is not split at
+   every finer node.
    Single-letter `a`/`b` prefixes (rather than `left`/`right`) keep every
    generated field name within a Shapefile DBF field's 10-character limit
    even for a longer family name like `name1`.

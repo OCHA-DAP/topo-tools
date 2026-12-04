@@ -6,7 +6,11 @@ from topo_tools.core.admin_columns import generic_families
 from topo_tools.core.constants import SNAP_TOLERANCE, SUBDIVIDE_MAX_VERTICES
 from topo_tools.core.dissolve import _02_dissolve as dissolve_stage
 from topo_tools.core.duckdb_utils import bbox_columns_sql
-from topo_tools.core.package_lines._constants import TILE_DEG, TILE_MARGIN_DEG
+from topo_tools.core.package_lines._constants import (
+    PROBE_OFFSET_DEG,
+    TILE_DEG,
+    TILE_MARGIN_DEG,
+)
 from topo_tools.core.schema_map._identity_names import generic_names_by_family
 from topo_tools.core.schema_map._level_columns import (
     detect_levels_with_root,
@@ -44,6 +48,75 @@ def _check_every_fid_present(
         fids = [m[0] for m in missing]
         msg = f"{lines}: fid(s) missing from every boundary row: {fids}"
         raise ValueError(msg)
+
+
+def _canonical_sides(
+    conn: DuckDBPyConnection,
+    rows: str,
+    dissolved: str,
+    levels: list[int],
+    code_columns: list,
+) -> None:
+    """Swap a shared row's fids so the left side's code at its depth sorts first."""
+    cases = "".join(
+        f'WHEN {level} THEN [l."{col}", r."{col}"] '
+        for level, col in zip(levels, code_columns, strict=True)
+        if col is not None
+    )
+    if not cases:
+        return
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{rows}" AS
+        SELECT CASE WHEN swap THEN right_fid ELSE left_fid END AS left_fid,
+               CASE WHEN swap THEN left_fid ELSE right_fid END AS right_fid,
+               depth, geom
+        FROM (
+            SELECT s.*, coalesce(
+                       codes[1] IS NULL AND codes[2] IS NOT NULL
+                       OR codes[1] > codes[2], false) AS swap
+            FROM (
+                SELECT s.*, CASE s.depth {cases}END AS codes
+                FROM "{rows}" s
+                JOIN "{dissolved}" l ON l.fid = s.left_fid
+                LEFT JOIN "{dissolved}" r ON r.fid = s.right_fid
+            ) s
+        )
+    """)
+
+
+def _orient_left(conn: DuckDBPyConnection, rows: str, dissolved: str) -> None:
+    """Reverse each row whose left unit lies to the right of its first segment."""
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{rows}" AS
+        WITH seg AS (
+            SELECT *, sqrt(dx ** 2 + dy ** 2) AS len
+            FROM (
+                SELECT s.*, ST_X(p1) AS x1, ST_Y(p1) AS y1,
+                       ST_X(p2) - ST_X(p1) AS dx, ST_Y(p2) - ST_Y(p1) AS dy
+                FROM (
+                    SELECT *, ST_PointN(geom, 1) AS p1, ST_PointN(geom, 2) AS p2
+                    FROM "{rows}"
+                ) s
+            )
+        ),
+        probes AS (
+            SELECT left_fid, right_fid, depth, geom,
+                   ST_Point(x1 + dx / 2 - dy / len * e,
+                            y1 + dy / 2 + dx / len * e) AS lp,
+                   ST_Point(x1 + dx / 2 + dy / len * e,
+                            y1 + dy / 2 - dx / len * e) AS rp
+            FROM (SELECT *, least(len / 2, {PROBE_OFFSET_DEG}) AS e FROM seg)
+        )
+        SELECT s.left_fid, s.right_fid, s.depth,
+               CASE WHEN ST_Distance(a.geom, s.rp)
+                         + coalesce(ST_Distance(b.geom, s.lp), 0)
+                       < ST_Distance(a.geom, s.lp)
+                         + coalesce(ST_Distance(b.geom, s.rp), 0)
+               THEN ST_Reverse(s.geom) ELSE s.geom END AS geom
+        FROM probes s
+        JOIN "{dissolved}" a ON a.fid = s.left_fid
+        LEFT JOIN "{dissolved}" b ON b.fid = s.right_fid
+    """)
 
 
 def _outer_depth(
@@ -174,6 +247,8 @@ def main(  # noqa: PLR0913
         JOIN "{dissolved}" l ON l.fid = s.left_fid
         LEFT JOIN "{dissolved}" r ON r.fid = s.right_fid
     """)
+    _canonical_sides(conn, f"{name}_02_rows", dissolved, levels, code_columns)
+    _orient_left(conn, f"{name}_02_rows", dissolved)
 
     def _label(side: str, by_depth: dict[int, str]) -> str:
         cases = "".join(
@@ -198,12 +273,25 @@ def main(  # noqa: PLR0913
     _check_every_fid_present(conn, dissolved, f"{name}_02")
 
     # fid is a fresh row_number() per run, useless once code columns resolve
-    # each side's real identity; only the codes are worth exporting.
+    # each side's real identity; rows sharing every label merge per contiguous run.
+    keys = ", ".join(
+        f'"{r[0]}"'
+        for r in conn.execute(f'DESCRIBE "{name}_02"').fetchall()
+        if r[0] not in reserved
+    )
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{name}_02" AS
-        SELECT * EXCLUDE (left_fid, right_fid) FROM "{name}_02"
-        {f'WHERE "{depth_column}" >= {min_level}' if min_level is not None else ""}
-        ORDER BY left_fid, right_fid NULLS LAST, hash(geom)
+        SELECT * EXCLUDE (first_fid, last_fid) FROM (
+            SELECT {keys}, min(left_fid) AS first_fid,
+                   min(right_fid) AS last_fid,
+                   UNNEST(ST_Dump(ST_LineMerge(
+                       ST_Collect(list(geom ORDER BY ST_AsWKB(geom))), true
+                   ))).geom AS geom
+            FROM "{name}_02"
+            {f'WHERE "{depth_column}" >= {min_level}' if min_level is not None else ""}
+            GROUP BY {keys}
+        )
+        ORDER BY first_fid, last_fid NULLS LAST, ST_AsWKB(geom)
     """)
 
     for table in ["lines", "rows"]:

@@ -845,3 +845,79 @@ def test_explicit_fields_on_admin0_only_layer(tmp_path):
             WHERE b_pcode IS NOT NULL
         """).fetchall()
     assert shared == [(0, "GMB", "SEN")]
+
+
+_RUN_P1 = [
+    ("B1", "POLYGON((0 0,10 0,10 10,0 10,0 0))"),
+    ("B2", "POLYGON((0 10,10 10,10 20,0 20,0 10))"),
+    ("B3", "POLYGON((0 20,10 20,10 30,0 30,0 20))"),
+]
+_RUN_CASES = {
+    "continuous": (
+        [
+            ("P2", "A1", "POLYGON((10 0,20 0,20 15,10 15,10 0))"),
+            ("P2", "A2", "POLYGON((10 15,20 15,20 30,10 30,10 15))"),
+        ],
+        [(0.0, 30.0)],
+    ),
+    "enclave": (
+        [
+            ("P2", "A1", "POLYGON((10 0,20 0,20 15,12 15,12 12,10 12,10 0))"),
+            ("P2", "A2", "POLYGON((10 18,12 18,12 15,20 15,20 30,10 30,10 18))"),
+            ("P3", "C1", "POLYGON((10 12,12 12,12 18,10 18,10 12))"),
+        ],
+        [(0.0, 12.0), (18.0, 30.0)],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_RUN_CASES))
+@pytest.mark.parametrize("reverse", [False, True])
+def test_coarse_border_one_row_per_run_left_side_first(tmp_path, case, reverse):
+    """A coarse border merges per run, a_* sorts first and lies left of the line."""
+    others, runs = _RUN_CASES[case]
+    rows = [
+        {"adm1_pcode": p, "adm2_pcode": c, "wkt": w}
+        for p, c, w in [*(("P1", c, w) for c, w in _RUN_P1), *others]
+    ]
+    input_path = tmp_path / "in.parquet"
+    _write_synthetic(input_path, rows[::-1] if reverse else rows)
+    output_path = tmp_path / "lines.parquet"
+    package_lines(
+        input_path,
+        output_path,
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+        overwrite=True,
+    )
+
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        shared = conn.execute(f"""
+            SELECT ST_Y(ST_StartPoint(geometry)), ST_Y(ST_EndPoint(geometry))
+            FROM '{output_path}'
+            WHERE adm_lvl = 1 AND a_pcode = 'P1' AND b_pcode = 'P2'
+            ORDER BY 1
+        """).fetchall()
+        swapped = conn.execute(f"""
+            SELECT count(*) FROM '{output_path}' WHERE a_pcode > b_pcode
+        """).fetchall()[0][0]
+        right_side = conn.execute(f"""
+            WITH units AS (
+                SELECT adm1_pcode AS code, ST_Union_Agg(geom) AS geom
+                FROM '{input_path}' GROUP BY 1
+            ),
+            seg AS (
+                SELECT a_pcode, ST_PointN(geometry, 1) AS p,
+                       ST_PointN(geometry, 2) AS q
+                FROM '{output_path}' WHERE adm_lvl <= 1
+            )
+            SELECT count(*) FROM seg JOIN units u ON u.code = seg.a_pcode
+            WHERE NOT ST_Contains(u.geom, ST_Point(
+                (ST_X(p) + ST_X(q)) / 2 - (ST_Y(q) - ST_Y(p)) * 0.01,
+                (ST_Y(p) + ST_Y(q)) / 2 + (ST_X(q) - ST_X(p)) * 0.01
+            ))
+        """).fetchall()[0][0]
+    assert shared == runs
+    assert swapped == 0
+    assert right_side == 0
