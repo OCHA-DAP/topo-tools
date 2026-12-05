@@ -4,7 +4,13 @@ from dataclasses import dataclass
 
 from duckdb import DuckDBPyConnection
 
-from topo_tools.core.code import CodeFormat, assign_new_codes, rewrite_child_code
+from topo_tools.core.code import (
+    CodeFormat,
+    assign_new_codes,
+    cascade_sort_keys,
+    name_columns,
+    rewrite_child_code,
+)
 from topo_tools.core.code_update._02_levels import SideLevels
 
 _RETAIN_CLASSES = {"unchanged", "renamed"}
@@ -83,6 +89,22 @@ def _collisions(
         else:
             taken.add(rewritten[key])
     return collided
+
+
+def _add_sort_keys(
+    conn: DuckDBPyConnection, staging: str, dissolved: str, n: int, side: SideLevels
+) -> list[str]:
+    """Add code_val and the sort cascade from each new unit's NEW row; return keys."""
+    columns = [r[0] for r in conn.execute(f'DESCRIBE "{dissolved}"').fetchall()]
+    names = name_columns(columns, side.names[n])
+    keys = cascade_sort_keys(f'd."{side.columns[n]}"', [f'd."{c}"' for c in names])
+    key_items = "".join(f", {sql} AS {alias}" for alias, sql in keys.items())
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TEMP TABLE "{staging}" AS
+        SELECT s.*, s.fid_key AS code_val{key_items}
+        FROM "{staging}" s LEFT JOIN "{dissolved}" d ON d.fid = s.b_fid
+    """)
+    return [*keys, "fid_key"]
 
 
 def main(  # noqa: C901, PLR0913, PLR0915
@@ -310,19 +332,20 @@ def main(  # noqa: C901, PLR0913, PLR0915
         staging = f"{name}_assign_{n}_new"
         conn.execute(f"""--sql
             CREATE OR REPLACE TEMP TABLE "{staging}" (
-                fid_key VARCHAR, code_val VARCHAR, parent_code VARCHAR
+                fid_key VARCHAR, b_fid BIGINT, parent_code VARCHAR
             )
         """)
         conn.executemany(
             f'INSERT INTO "{staging}" VALUES (?, ?, ?)',
-            [(k, k, p) for k, p in new_batch],
+            [(k, new_batch_meta[k]["b_fid"], p) for k, p in new_batch],
         )
+        sort_columns = _add_sort_keys(conn, staging, f"{name}_dsl_{n}_b", n, side_b)
         assign_new_codes(
             conn,
             staging,
             id_column="fid_key",
             parent_column="parent_code",
-            sort_columns=["fid_key"],
+            sort_columns=sort_columns,
             code_column="code_val",
             fmt=fmt,
             level=n,

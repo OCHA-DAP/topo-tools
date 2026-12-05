@@ -2,6 +2,7 @@
 
 from duckdb import DuckDBPyConnection
 
+from topo_tools.core.admin_columns import sibling_name
 from topo_tools.core.code._code_format import CodeFormat
 from topo_tools.core.code._next_available import used_integers
 
@@ -9,6 +10,33 @@ from topo_tools.core.code._next_available import used_integers
 def _sql_literal(value: str) -> str:
     """Single-quote a SQL string literal, escaping any embedded quote."""
     return "'" + value.replace("'", "''") + "'"
+
+
+def name_columns(columns: list[str] | set[str], name: str | None) -> list[str]:
+    """Return name and its consecutive numbered siblings present in columns."""
+    if name is None or name not in columns:
+        return []
+    found = [name]
+    while (sibling := sibling_name(name, len(found))) in columns:
+        found.append(sibling)
+    return found
+
+
+def cascade_sort_keys(source_sql: str | None, name_sqls: list[str]) -> dict[str, str]:
+    """Return {alias: SQL} sort keys: source code (digit-only by value first), names.
+
+    Select them into the table and pass the aliases as assign_new_codes' sort_columns.
+    """
+    src = f"({source_sql})::VARCHAR" if source_sql else "NULL::VARCHAR"
+    digits = f"regexp_full_match({src}, '[0-9]+')"
+    value = f"coalesce(nullif(ltrim({src}, '0'), ''), '0')"
+    keys = {
+        "_sort_src_kind": f"CASE WHEN {digits} THEN 0 WHEN {src} NOTNULL THEN 1 END",
+        "_sort_src_len": f"CASE WHEN {digits} THEN length({value}) END",
+        "_sort_src_value": f"CASE WHEN {digits} THEN {value} ELSE {src} END",
+    }
+    keys |= {f"_sort_name{i}": f"({s})::VARCHAR" for i, s in enumerate(name_sqls)}
+    return keys
 
 
 def assign_new_codes(  # noqa: PLR0913

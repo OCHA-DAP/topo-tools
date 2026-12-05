@@ -1,6 +1,10 @@
 """Shared hierarchical-code primitive: format, detection, cascade, rewrite."""
 
-from topo_tools.core.code._cascade import assign_new_codes
+from topo_tools.core.code._cascade import (
+    assign_new_codes,
+    cascade_sort_keys,
+    name_columns,
+)
 from topo_tools.core.code._code_format import (
     CodeFormat,
     MinWidth,
@@ -30,11 +34,13 @@ __all__ = [
     "MinWidth",
     "assign_new_codes",
     "build_code",
+    "cascade_sort_keys",
     "check_unique_names",
     "detect_code_format",
     "detect_undelimited_format",
     "has_delimiter",
     "last_component",
+    "name_columns",
     "next_available_integer",
     "parent_prefix",
     "parse_code",

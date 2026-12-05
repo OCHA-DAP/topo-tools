@@ -58,15 +58,25 @@ sidebar:
 
 - `source_codes` MUST be one of `replace` (default), `embed`, `copy`.
 - Every level's code column MUST be read as text (an integer column cast
-  to VARCHAR, a blank value treated as missing). A row of a source-coded
-  level with no source code MUST raise `ValueError` under every mode,
-  since ranking would merge every code-less unit under a parent into one.
+  to VARCHAR, a blank value treated as missing). Under `embed`, a row of a
+  source-coded level with no source code MUST raise `ValueError`.
 - Under `replace` and `copy`, for each resolved level `1..N`, ascending,
-  `code-create` MUST rank that level's own distinct code-column values
-  under their immediately-coarser level's already-assigned code (or
-  `root_code`, for level 1), sorted by their own raw, pre-assignment value,
-  and overwrite the column in place with a freshly assigned, sequential,
-  zero-padded code (`core.code.assign_new_codes()`).
+  `code-create` MUST rank that level's units under their immediately-coarser
+  level's already-assigned code (or `root_code`, for level 1) and overwrite
+  the column in place with a freshly assigned, sequential, zero-padded code
+  (`core.code.assign_new_codes()`). A unit is one distinct combination of
+  source code, name column and the name column's consecutive numbered
+  siblings (`adm1_name1`, `adm1_name2`, ...) under one parent.
+- Under `replace` and `copy`, units MUST be sorted by
+  `core.code.cascade_sort_keys()`: source code first, digit-only codes by
+  numeric value (`2` before `10`) ahead of other codes, which sort as text,
+  then the name column, then each numbered sibling in order, with a missing
+  value last at every step (see `docs/adr/0161`). A seeded level sorts by
+  its names alone.
+- At the finest level, rows with no source code that share the same names
+  under one parent MUST raise `ValueError` naming them, since nothing in
+  the input tells them apart. Rows sharing a source code and names are one
+  unit and get one code.
 - Under `replace` and `copy`, a level's raw source value MUST NOT be reused
   as-is (zero-padded or passed through unchanged): it may be non-numeric,
   gappy, or duplicated across siblings, so every value is always re-ranked
@@ -89,9 +99,6 @@ sidebar:
   to the larger of its `min_width` and its widest value, never truncated,
   and `embed` MUST raise `ValueError` if a text level's source codes differ
   in length (see `docs/adr/0122`, `docs/adr/0125`, `docs/adr/0135`).
-- The sort key MUST be the resolved code column's own raw value; there is
-  no COD-AB-specific multi-column tie-break (e.g. `srcid` then `name` then
-  `name1`-`name3`).
 - Each level's codes MUST be zero-padded to that level's own width:
   `min_width` itself, its entry in a per-level list, or under `auto` the
   widest tail the level needs (see `docs/adr/0123`).

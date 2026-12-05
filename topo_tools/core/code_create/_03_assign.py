@@ -8,7 +8,9 @@ from topo_tools.core.admin_columns import next_free_sibling
 from topo_tools.core.code import (
     CodeFormat,
     assign_new_codes,
+    cascade_sort_keys,
     check_unique_names,
+    name_columns,
     seed_code_from_names,
     write_root_code,
 )
@@ -108,7 +110,7 @@ def _strip_parent_prefixes(  # noqa: PLR0913 (each param is a distinct required 
 
 
 def _prepare_source_codes(
-    conn: DuckDBPyConnection, table: str, levels: dict[int, Level]
+    conn: DuckDBPyConnection, table: str, levels: dict[int, Level], *, embed: bool
 ) -> set[int]:
     """Cast code columns to VARCHAR, blanks to NULL; return the integer levels."""
     types = dict(
@@ -128,16 +130,35 @@ def _prepare_source_codes(
             f'UPDATE "{table}" SET "{level.code}" = NULL '
             f"WHERE trim(\"{level.code}\") = ''"
         )
-        if n == 0 or level.seeded:
+        if n == 0 or level.seeded or not embed:
             continue
         (nulls,) = conn.execute(
             f'SELECT COUNT(*) FROM "{table}" WHERE "{level.code}" IS NULL'
         ).fetchone()
         if nulls:
-            # Ranking would merge every code-less unit under a parent into one.
             msg = f"level {n} ({level.code!r}) has {nulls} row(s) with no source code"
             raise ValueError(msg)
     return integers
+
+
+def _check_uncoded_ties(
+    conn: DuckDBPyConnection, table: str, code: str, names: list[str], parent_sql: str
+) -> None:
+    """Raise if finest rows without a source code tie on every name under a parent."""
+    keys = ", ".join([f"{parent_sql}::VARCHAR", *(f'"{c}"::VARCHAR' for c in names)])
+    repeats = conn.execute(f"""--sql
+        SELECT concat_ws(' > ', {keys}) FROM "{table}"
+        WHERE "{code}" IS NULL
+        GROUP BY ALL HAVING COUNT(*) > 1 ORDER BY 1
+    """).fetchall()
+    if repeats:
+        examples = ", ".join(repr(r[0]) for r in repeats[:5])
+        msg = (
+            f"{code!r}: {len(repeats)} unit(s) with no source code tie on every "
+            f"name under one parent in {table} ({examples}); merge them or tell "
+            "them apart"
+        )
+        raise ValueError(msg)
 
 
 def _fix_width(  # noqa: PLR0913 (each param is a distinct required input)
@@ -179,6 +200,74 @@ def _fix_width(  # noqa: PLR0913 (each param is a distinct required input)
         )
 
 
+def _rank_level(  # noqa: PLR0913 (each param is a distinct required input)
+    conn: DuckDBPyConnection,
+    table: str,
+    n: int,
+    level: Level,
+    fmt: CodeFormat,
+    *,
+    finest: bool,
+    parent_sql: str,
+    parent_column: str | None,
+    root_sql: str,
+) -> None:
+    """Assign level n's units under each parent, sorted by source code, then names."""
+    staging = f"{table}_code_lvl{n}"
+    columns = [r[0] for r in conn.execute(f'DESCRIBE "{table}"').fetchall()]
+    names = name_columns(columns, level.name)
+    if finest and not level.seeded:
+        _check_uncoded_ties(conn, table, level.code, names, parent_sql)
+    name_items = "".join(f', "{c}"::VARCHAR AS _name{i}' for i, c in enumerate(names))
+    keys = cascade_sort_keys(
+        None if level.seeded else "orig_code",
+        [f"_name{i}" for i in range(len(names))],
+    )
+    key_items = "".join(f", {sql} AS {alias}" for alias, sql in keys.items())
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TEMP TABLE "{staging}" AS
+        SELECT ROW_NUMBER() OVER () AS row_id, *,
+               orig_code AS code_val{key_items}
+        FROM (
+            SELECT DISTINCT
+                "{level.code}" AS orig_code{name_items},
+                {parent_sql} AS parent_code,
+                {root_sql} AS root_code
+            FROM "{table}"
+        ) d
+    """)
+    assign_new_codes(
+        conn,
+        staging,
+        id_column="row_id",
+        parent_column="parent_code",
+        sort_columns=list(keys),
+        code_column="code_val",
+        fmt=fmt,
+        level=n,
+        width_group_column="root_code",
+    )
+    # A raw value MAY repeat across parents; match on parent too so this
+    # never collides with, or drops, the same value/NULL elsewhere.
+    parent_match = (
+        "TRUE"
+        if parent_column is None
+        else f't."{parent_column}"::VARCHAR IS NOT DISTINCT FROM s.parent_code'
+    )
+    name_match = "".join(
+        f' AND t."{c}"::VARCHAR IS NOT DISTINCT FROM s._name{i}'
+        for i, c in enumerate(names)
+    )
+    conn.execute(f"""--sql
+        UPDATE "{table}" t
+        SET "{level.code}" = s.code_val
+        FROM "{staging}" s
+        WHERE t."{level.code}" IS NOT DISTINCT FROM s.orig_code
+          AND {parent_match}{name_match}
+    """)
+    conn.execute(f'DROP TABLE IF EXISTS "{staging}"')
+
+
 def main(  # noqa: PLR0913
     conn: DuckDBPyConnection,
     table: str,
@@ -197,7 +286,7 @@ def main(  # noqa: PLR0913
         msg = f"source_codes must be one of {SOURCE_CODES}, got {source_codes!r}"
         raise ValueError(msg)
     fmt.check_level_count(sum(1 for n in levels if n >= 1))
-    integers = _prepare_source_codes(conn, table, levels)
+    integers = _prepare_source_codes(conn, table, levels, embed=source_codes == "embed")
     if source_codes == "copy":
         _copy_source_codes(conn, table, levels)
     for n, level in sorted(levels.items()):
@@ -235,43 +324,16 @@ def main(  # noqa: PLR0913
             parent_sql = f'"{code_column}"'
             parent_column = code_column
             continue
-        staging = f"{table}_code_lvl{n}"
-        conn.execute(f"""--sql
-            CREATE OR REPLACE TEMP TABLE "{staging}" AS
-            SELECT ROW_NUMBER() OVER () AS row_id, orig_code,
-                   orig_code AS code_val, parent_code, root_code
-            FROM (
-                SELECT DISTINCT
-                    "{code_column}" AS orig_code,
-                    {parent_sql} AS parent_code,
-                    {root_sql} AS root_code
-                FROM "{table}"
-            ) d
-        """)
-        assign_new_codes(
+        _rank_level(
             conn,
-            staging,
-            id_column="row_id",
-            parent_column="parent_code",
-            sort_columns=["code_val"],
-            code_column="code_val",
-            fmt=fmt,
-            level=n,
-            width_group_column="root_code",
+            table,
+            n,
+            levels[n],
+            fmt,
+            finest=n == max(levels),
+            parent_sql=parent_sql,
+            parent_column=parent_column,
+            root_sql=root_sql,
         )
-        # A raw value MAY repeat across parents; match on parent too so this
-        # never collides with, or drops, the same value/NULL elsewhere.
-        parent_match = (
-            "TRUE"
-            if parent_column is None
-            else f't."{parent_column}"::VARCHAR IS NOT DISTINCT FROM s.parent_code'
-        )
-        conn.execute(f"""--sql
-            UPDATE "{table}" t
-            SET "{code_column}" = s.code_val
-            FROM "{staging}" s
-            WHERE t."{code_column}" IS NOT DISTINCT FROM s.orig_code AND {parent_match}
-        """)
-        conn.execute(f'DROP TABLE IF EXISTS "{staging}"')
         parent_sql = f'"{code_column}"'
         parent_column = code_column

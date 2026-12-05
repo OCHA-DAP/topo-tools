@@ -114,7 +114,10 @@ parent codes:
 
 - A new code MUST be numbered above every code its parent had at that
   level in OLD, retired codes included, so no OLD code is ever issued to a
-  different unit (see `docs/adr/0126`).
+  different unit (see `docs/adr/0126`). New units under one parent MUST be
+  numbered in the order of `core.code.cascade_sort_keys()` over NEW's own
+  level column, name column and its numbered siblings, as `code-create`
+  sorts them (see `docs/adr/0161`).
 - Without a delimiter, when the next number above the parent's highest
   code doesn't fit the level's width, new codes MUST continue above its
   highest code below the top 10% of the range (`90` at width 2, `900` at

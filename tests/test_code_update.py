@@ -596,6 +596,30 @@ def test_split_never_reuses_a_retired_number(tmp_path):
     ]
 
 
+def test_new_units_numbered_by_source_code_not_row_order(tmp_path):
+    old_rows = [
+        {"adm1_code": "P1", "adm2_code": "P1-01", "wkt": _square(0, 0)},
+        {"adm1_code": "P2", "adm2_code": "P2-01", "wkt": _square(0, 1)},
+        {"adm1_code": "P2", "adm2_code": "P2-02", "wkt": _square(1, 1)},
+    ]
+    raw_path = tmp_path / "raw.parquet"
+    _write_synthetic(raw_path, old_rows)
+    old_coded_path = tmp_path / "old_coded.parquet"
+    code_create(raw_path, old_coded_path, root_code="AA", delimiter="-", min_width=2)
+
+    new_rows = old_rows + [
+        {"adm1_code": "P1", "adm2_code": code, "wkt": _square(x, 0)}
+        for x, code in ((1, "10"), (2, "9"), (3, "2"))
+    ]
+    new_path = tmp_path / "new.parquet"
+    _write_synthetic(new_path, new_rows)
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(old_coded_path, new_path, output_path, tmp_path / "changelog.csv")
+
+    got = _fetch(output_path, "adm2_code", "ST_YMin(geometry), ST_XMin(geometry)")
+    assert got[:4] == [("AA-03-01",), ("AA-03-04",), ("AA-03-03",), ("AA-03-02",)]
+
+
 def test_modified_keeps_code_without_delimiter(tmp_path):
     """ISO2-style codes are lenient: a re-digitised 1:1 match keeps its code."""
     old_rows = [

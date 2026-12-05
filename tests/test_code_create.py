@@ -769,8 +769,7 @@ def test_all_blank_code_column_is_numbered_by_name(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("source_codes", ["replace", "copy", "embed"])
-def test_partly_missing_codes_raise(tmp_path, source_codes):
+def test_embed_raises_on_missing_source_code(tmp_path):
     input_path = tmp_path / "in.parquet"
     rows = _source_coded_rows()
     rows[1]["adm3_code"] = ""
@@ -781,7 +780,94 @@ def test_partly_missing_codes_raise(tmp_path, source_codes):
             root_code="BH",
             delimiter="",
             min_width="auto",
-            source_codes=source_codes,
+            source_codes="embed",
+            **_TEMPLATES,
+        )
+
+
+def _flat_rows(units: list[tuple]) -> list[dict]:
+    """One adm1 row per (code, name, name1) unit."""
+    return [
+        {
+            "adm1_code": code,
+            "adm1_name": name,
+            "adm1_name1": name1,
+            "wkt": f"POLYGON(({i} 0, {i + 1} 0, {i + 1} 1, {i} 1, {i} 0))",
+        }
+        for i, (code, name, name1) in enumerate(units)
+    ]
+
+
+@pytest.mark.parametrize("source_codes", ["replace", "copy"])
+def test_sort_cascade_source_code_then_names(tmp_path, source_codes):
+    input_path, output_path = tmp_path / "in.parquet", tmp_path / "out.parquet"
+    units = [
+        ("10", "Ten", None),
+        (None, "Beta", None),
+        ("a", "Lower", None),
+        ("9", "Nine", None),
+        (None, "Alpha", "y"),
+        ("B7", "Upper", None),
+        ("002", "Two", None),
+        (None, "Alpha", "x"),
+        ("5", "Zed", None),
+        ("5", "Ann", None),
+    ]
+    _write_synthetic(input_path, _flat_rows(units))
+    code_create(
+        input_path,
+        output_path,
+        root_code="XYZ",
+        delimiter=".",
+        min_width=3,
+        source_codes=source_codes,
+        **_TEMPLATES,
+    )
+    got = _fetch(output_path, "adm1_code, adm1_name, adm1_name1", "adm1_code")
+    assert got == [
+        ("XYZ.001", "Two", None),
+        ("XYZ.002", "Ann", None),
+        ("XYZ.003", "Zed", None),
+        ("XYZ.004", "Nine", None),
+        ("XYZ.005", "Ten", None),
+        ("XYZ.006", "Upper", None),
+        ("XYZ.007", "Lower", None),
+        ("XYZ.008", "Alpha", "x"),
+        ("XYZ.009", "Alpha", "y"),
+        ("XYZ.010", "Beta", None),
+    ]
+
+
+def test_shared_source_code_and_names_stay_one_unit(tmp_path):
+    input_path, output_path = tmp_path / "in.parquet", tmp_path / "out.parquet"
+    units = [("7", "Desert", None), ("7", "Desert", None), ("3", "Town", None)]
+    _write_synthetic(input_path, _flat_rows(units))
+    code_create(
+        input_path,
+        output_path,
+        root_code="XYZ",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES,
+    )
+    got = _fetch(output_path, "adm1_code, adm1_name", "adm1_code")
+    assert got == [
+        ("XYZ.001", "Town"),
+        ("XYZ.002", "Desert"),
+        ("XYZ.002", "Desert"),
+    ]
+
+
+def test_uncoded_tie_on_every_name_raises(tmp_path):
+    input_path = tmp_path / "in.parquet"
+    units = [(None, "Dema", None), (None, "Dema", None), ("3", "Town", None)]
+    _write_synthetic(input_path, _flat_rows(units))
+    with pytest.raises(ValueError, match="no source code tie on every name"):
+        code_create(
+            input_path,
+            root_code="XYZ",
+            delimiter=".",
+            min_width=3,
             **_TEMPLATES,
         )
 

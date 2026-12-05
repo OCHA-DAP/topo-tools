@@ -51,6 +51,14 @@ is never trustworthy enough to zero-pad and reuse: it may be non-numeric,
 gappy, or duplicated across siblings (a real GADM `GID_1` looks like
 `AFG.1_1`, not a clean rankable integer).
 
+Both tools pass the sort keys from `cascade_sort_keys(source_sql,
+name_sqls)`, the COD-AB specification's numbering order: a digit-only
+source code sorts by its numeric value (its length without leading zeros,
+then the digits) ahead of any other source code, which sorts as text, and
+the names break ties in column order. Each key is `NULL` where its value is
+missing, so `NULLS LAST` puts a unit with no source code after every coded
+one under the same parent, sorted by its names.
+
 `next_available_integer(existing_codes, parent_code, fmt)` scans
 `existing_codes` for anything starting with `f"{parent_code}{delimiter}"`,
 skips a tail that still contains the delimiter (a nested, deeper code
