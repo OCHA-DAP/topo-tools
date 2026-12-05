@@ -25,19 +25,38 @@ every `split`, `merge`, `created` or `removed` unit gets a new or retired
 code.
 
 A country with no previous release starts its codes with `code-create`.
-Pass `--code-field`/`--name-field` templates naming each level's columns,
-and choose what happens to the source data's own codes with
-`--source-codes`. Source codes are codes that came with the data and are
-kept as given, whether issued by the government or agreed with the country
-office.
+COD-AB P-codes are the ISO3 code, then one three-digit number per level,
+separated by dots (`MLI.001.012`). Pass `--code-field`/`--name-field`
+templates naming each level's columns. Choose what happens to the source
+data's own codes with `--source-codes`. Source codes are codes that came
+with the data and are kept as given, whether issued by the government or
+agreed with the country office.
 
 | `--source-codes` | Admin3 code | Source code | Use for |
 | --- | --- | --- | --- |
-| `embed` | `XY12030045` | inside the code | country code plus source codes kept as given |
 | `copy` | `XYZ.001.003.001` | kept in `adm3_code1` | sequential codes, source code alongside |
 | `replace` (default) | `XYZ.001.003.001` | discarded | sequential codes only |
+| `embed` | `XY12030045` | inside the code | country code plus source codes kept as given |
 
-Source codes inside the code:
+Sequential codes, source code kept alongside:
+
+    topo-tools code-create admin3_matched.parquet admin3_coded.parquet \
+      --root-code XYZ --delimiter . --min-width 3 --source-codes copy \
+      --code-field adm{n}_code --name-field adm{n}_name
+
+Every unit gets a fresh code under its parent. Units are numbered by
+source code, with codes of digits only sorted by value (`2` before `10`)
+ahead of other codes. Ties go to the name, then each numbered name column
+(`adm1_name1`, ...). A unit with no source code comes after the coded
+ones, sorted by name. Two units with no source code and the same names
+under one parent stop the run. Merge them or tell them apart. The source
+code is copied into the column right after it (`adm1_code` to
+`adm1_code1`). IDs that aren't meant to become the codes, such as another
+organisation's, are used the same way with `--delimiter ''`, giving sequential
+country-code-style codes (`XY010301`), with each ID kept in its own
+column.
+
+Source codes inside the code, for codes outside the P-code format:
 
     topo-tools code-create admin3_matched.parquet admin3_coded.parquet \
       --root-code XY --delimiter '' --min-width auto --source-codes embed \
@@ -54,19 +73,6 @@ numbered within the parent. A level with names but no code column gets
 sequential numbers under its parent, sorted by name. The run stops if a row
 has no source code, if a level's source codes still differ in length after
 padding, or if only some of a level's text codes include the parent's code.
-
-Sequential codes, source code kept alongside:
-
-    topo-tools code-create admin3_matched.parquet admin3_coded.parquet \
-      --root-code XYZ --delimiter . --min-width 3 --source-codes copy \
-      --code-field adm{n}_code --name-field adm{n}_name
-
-Every unit gets a fresh code under its parent, sorted by its source code.
-The source code is copied into the column right after it (`adm1_code` to
-`adm1_code1`). IDs that aren't meant to become the codes, such as another
-organisation's, are used the same way with `--delimiter ''`, giving sequential
-country-code-style codes (`XY010301`), with each ID kept in its own
-column.
 
 `--min-width` sets how many digits each level's numbers are zero-padded to:
 

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `code-create` numbers units within each parent by source code, then
+  name, then each numbered name column, the COD-AB specification's order.
+  A source code of digits only sorts by value (`2` before `10`), ahead of
+  other codes.
+- `code-create` accepts units with no source code under `replace` and
+  `copy`, numbering them after the coded units by name. At the finest
+  level, two such units with the same names under one parent stop the run.
+- `code-update` numbers new units in the same order.
+- `package` and `package-polygons` take a repeatable `--output-column
+  from=to` in place of `--output-name-field` and `--output-code-field`.
+  `adm{n}_code1=adm{n}_srcid` renames a numbered sibling on its own.
+
+### Removed
+
+- `--output-name-field` and `--output-code-field`.
+
 ## [0.26.5] - 2026-12-05
 
 ### Changed
