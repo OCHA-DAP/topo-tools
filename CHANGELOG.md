@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.5] - 2026-12-05
+
+### Changed
+
+- `package-lines` merges rows sharing every `a_*`/`b_*` value and depth
+  into one `LineString` per contiguous run. A coarse border shows once per
+  run and is not split at a finer level's nodes.
+- On a shared `package-lines` row, `a_*` is the side whose code at the
+  row's depth sorts first.
+- Every `package-lines` row runs with the `a_*` unit on its left.
+
 ## [0.26.4] - 2026-11-30
 
 ### Added
@@ -1215,7 +1226,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.4...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.5...HEAD
+[0.26.5]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.4...v0.26.5
 [0.26.4]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.3...v0.26.4
 [0.26.3]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.2...v0.26.3
 [0.26.2]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.1...v0.26.2

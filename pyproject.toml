@@ -1,6 +1,6 @@
 [project]
 name = "topo-tools"
-version = "0.26.4"
+version = "0.26.5"
 description = "DuckDB-powered geospatial topology utilities (edge-matching, topology cleaning, more)"
 readme = "README.md"
 license = "MIT"
