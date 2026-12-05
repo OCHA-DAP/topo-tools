@@ -10,6 +10,7 @@ from click.testing import CliRunner
 
 from topo_tools.api.change import change
 from topo_tools.cli.main import cli
+from topo_tools.core.change._03_classify import round_down
 
 # Nine spatially-separated regions, one relationship class (or pair) each.
 _OLD_WKT = [
@@ -381,3 +382,11 @@ def test_change_overlay_keeps_input_geometry(tmp_path):
         )
     assert written == source
     assert all(classes.values())
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(0.9796, 0.979), (0.98, 0.98), (0.9999, 0.999), (1.0, 1.0), (None, None)],
+)
+def test_round_down_never_reaches_a_higher_threshold(value, expected):
+    assert round_down(value) == expected

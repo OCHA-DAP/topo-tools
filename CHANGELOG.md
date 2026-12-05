@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from=to` in place of `--output-name-field` and `--output-code-field`.
   `adm{n}_code1=adm{n}_srcid` renames a numbered sibling on its own.
 
+- `change` and `code-update` round overlap ratios down to 3 decimals, so
+  a value shown at or above a threshold passed it.
+
 ### Removed
 
 - `--output-name-field` and `--output-code-field`.

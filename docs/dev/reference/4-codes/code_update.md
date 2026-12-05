@@ -137,7 +137,7 @@ parent codes:
   MUST be collapsed into one value, joined with `"+"` when genuinely
   mixed.
 - `similarity` MUST be the highest IoU among the row's linked pairs, as
-  `change` computes it and rounded to 3 decimals, and `NULL` on a row
+  `change` computes it and rounded down to 3 decimals, and `NULL` on a row
   with no linked pair (`created`, `removed`).
 - A `'new'`-outcome row's `code_outcome` MUST be overwritten to
   `'overflow'` (reusing `code-create`'s own `10 ** width - 1` capacity

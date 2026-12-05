@@ -87,6 +87,8 @@ sidebar:
 - Every changelog row MUST echo the run's own `tau_match`, `tau_same`,
   `link_by_code`, `link_by_name`, and `link_mode` values, regardless of
   that row's own classification.
+- `a_in_b`, `b_in_a` and `similarity` MUST be rounded down to 3 decimals,
+  so a value shown at or above a threshold passed it.
 - `code_a`/`code_b`/`name_a`/`name_b` MUST be null on every row unless
   the corresponding column was given or detected for that side.
 - The spatial overlay layer MUST contain every new-version unit tagged

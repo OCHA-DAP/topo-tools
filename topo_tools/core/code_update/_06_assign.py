@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from duckdb import DuckDBPyConnection
 
+from topo_tools.core.change._03_classify import round_down
 from topo_tools.core.code import (
     CodeFormat,
     assign_new_codes,
@@ -79,9 +80,9 @@ def _reduce_match_methods(
 def _best_similarity(
     pairs: list[tuple[int, int]], lookup: dict[tuple[int, int], float]
 ) -> float | None:
-    """Return the highest IoU among the linked pairs, rounded, or None."""
+    """Return the highest IoU among the linked pairs, rounded down, or None."""
     found = [lookup[p] for p in pairs if lookup.get(p) is not None]
-    return round(max(found), 3) if found else None
+    return round_down(max(found)) if found else None
 
 
 def _collisions(
