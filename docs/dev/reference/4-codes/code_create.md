@@ -65,9 +65,10 @@ sidebar:
   level's already-assigned code (or `root_code`, for level 1) and overwrite
   the column in place with a freshly assigned, sequential, zero-padded code
   (`core.code.assign_new_codes()`). A unit is one source code under one
-  parent, sorted by its first name values. A unit with no source code is
-  one distinct combination of the name column and its consecutive numbered
-  siblings (`adm1_name1`, `adm1_name2`, ...) under one parent.
+  parent, sorted by the lowest value of each name column. A unit with no
+  source code is one distinct combination of the name column and its
+  consecutive numbered siblings (`adm1_name1`, `adm1_name2`, ...) under
+  one parent.
 - Under `replace` and `copy`, units MUST be sorted by
   `core.code.cascade_sort_keys()`: source code first, digit-only codes by
   numeric value (`2` before `10`) ahead of other codes, which sort as text,

@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `code-update`'s changelog has a `similarity` column: each unit's IoU with
-  its OLD counterpart, as compared against `--tau-same`.
+- `code-update`'s changelog has a `similarity` column: the highest IoU
+  among each row's linked OLD and NEW units. A one-to-one match keeps its
+  code when this is at least `--tau-same`.
 
 ### Changed
 

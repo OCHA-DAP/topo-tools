@@ -250,6 +250,12 @@ def test_changelog_similarity_is_each_units_iou(all_classes_result):
     assert 0 < by_class["modified"] < TAU_SAME_DEFAULT
     assert by_class["created"] is None
     assert by_class["removed"] is None
+    merge = _rows_where(rows, relationship_class="merge")
+    retired = [r["similarity"] for r in merge if r["code_outcome"] == "retired"]
+    new_row = [r["similarity"] for r in merge if r["code_outcome"] == "new"]
+    assert new_row == [max(retired)]
+    split = _rows_where(rows, relationship_class="split")
+    assert all(r["similarity"] is not None for r in split)
 
 
 def test_split_shares_cluster_and_predecessor(all_classes_result):

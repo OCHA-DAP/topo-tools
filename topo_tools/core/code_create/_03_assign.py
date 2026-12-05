@@ -221,14 +221,19 @@ def _rank_level(  # noqa: PLR0913 (each param is a distinct required input)
     aliases = [f"_name{i}" for i in range(len(names))]
     name_items = "".join(f', "{c}"::VARCHAR AS _name{i}' for i, c in enumerate(names))
     name_aggs = "".join(f", min({a}) AS {a}" for a in aliases)
+
     # A coded unit is its code under its parent; names identify only uncoded ones.
-    uncoded_key = f"CASE WHEN orig_code IS NULL THEN row({', '.join(aliases)}) END"
+    def uncoded_key(code: str, cols: list[str]) -> str:
+        return f"CASE WHEN {code} IS NULL THEN row({', '.join(cols)}) END"
+
     keys = cascade_sort_keys(None if level.seeded else "orig_code", aliases)
     key_items = "".join(f", {sql} AS {alias}" for alias, sql in keys.items())
     conn.execute(f"""--sql
         CREATE OR REPLACE TEMP TABLE "{staging}" AS
         SELECT ROW_NUMBER() OVER () AS row_id, *,
-               orig_code AS code_val{key_items}
+               orig_code AS code_val{key_items}{
+        f", {uncoded_key('orig_code', aliases)} AS _uncoded" if aliases else ""
+    }
         FROM (
             SELECT orig_code, parent_code, root_code{name_aggs}
             FROM (
@@ -239,7 +244,7 @@ def _rank_level(  # noqa: PLR0913 (each param is a distinct required input)
                 FROM "{table}"
             ) r
             GROUP BY orig_code, parent_code, root_code
-                {f", {uncoded_key}" if aliases else ""}
+                {f", {uncoded_key('orig_code', aliases)}" if aliases else ""}
         ) d
     """)
     assign_new_codes(
@@ -260,10 +265,9 @@ def _rank_level(  # noqa: PLR0913 (each param is a distinct required input)
         if parent_column is None
         else f't."{parent_column}"::VARCHAR IS NOT DISTINCT FROM s.parent_code'
     )
-    same_names = " AND ".join(
-        f't."{c}"::VARCHAR IS NOT DISTINCT FROM s._name{i}' for i, c in enumerate(names)
-    )
-    name_match = f" AND (s.orig_code IS NOT NULL OR ({same_names}))" if names else ""
+    t_names = [f't."{c}"::VARCHAR' for c in names]
+    t_key = uncoded_key(f't."{level.code}"', t_names)
+    name_match = f" AND {t_key} IS NOT DISTINCT FROM s._uncoded" if names else ""
     conn.execute(f"""--sql
         UPDATE "{table}" t
         SET "{level.code}" = s.code_val
