@@ -810,7 +810,7 @@ def test_sort_cascade_source_code_then_names(tmp_path, source_codes):
         ("B7", "Upper", None),
         ("002", "Two", None),
         (None, "Alpha", "x"),
-        ("5", "Zed", None),
+        ("05", "Zed", None),
         ("5", "Ann", None),
     ]
     _write_synthetic(input_path, _flat_rows(units))
@@ -855,6 +855,59 @@ def test_shared_source_code_and_names_stay_one_unit(tmp_path):
         ("XYZ.001", "Town"),
         ("XYZ.002", "Desert"),
         ("XYZ.002", "Desert"),
+    ]
+
+
+def test_coded_parent_with_varying_names_stays_one_unit(tmp_path):
+    input_path, output_path = tmp_path / "in.parquet", tmp_path / "out.parquet"
+    rows = [
+        {
+            "adm1_code": "01",
+            "adm1_name": name1,
+            "adm2_code": code2,
+            "adm2_name": f"D{code2}",
+            "wkt": f"POLYGON(({i} 0, {i + 1} 0, {i + 1} 1, {i} 1, {i} 0))",
+        }
+        for i, (name1, code2) in enumerate(
+            [("North", "1"), ("NORTH", "2"), (None, "3"), ("South", "4")]
+        )
+    ]
+    rows[3]["adm1_code"] = "02"
+    _write_synthetic(input_path, rows)
+    code_create(
+        input_path,
+        output_path,
+        root_code="XYZ",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES,
+    )
+    got = _fetch(output_path, "adm1_code, adm2_code", "adm2_code")
+    assert got == [
+        ("XYZ.001", "XYZ.001.001"),
+        ("XYZ.001", "XYZ.001.002"),
+        ("XYZ.001", "XYZ.001.003"),
+        ("XYZ.002", "XYZ.002.001"),
+    ]
+
+
+def test_uncoded_units_differing_in_any_name_are_no_tie(tmp_path):
+    input_path, output_path = tmp_path / "in.parquet", tmp_path / "out.parquet"
+    units = [(None, "Foo", None), (None, None, "Foo"), ("3", "Town", None)]
+    _write_synthetic(input_path, _flat_rows(units))
+    code_create(
+        input_path,
+        output_path,
+        root_code="XYZ",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES,
+    )
+    got = _fetch(output_path, "adm1_code, adm1_name, adm1_name1", "adm1_code")
+    assert got == [
+        ("XYZ.001", "Town", None),
+        ("XYZ.002", "Foo", None),
+        ("XYZ.003", None, "Foo"),
     ]
 
 

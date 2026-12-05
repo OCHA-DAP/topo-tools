@@ -64,19 +64,19 @@ sidebar:
   `code-create` MUST rank that level's units under their immediately-coarser
   level's already-assigned code (or `root_code`, for level 1) and overwrite
   the column in place with a freshly assigned, sequential, zero-padded code
-  (`core.code.assign_new_codes()`). A unit is one distinct combination of
-  source code, name column and the name column's consecutive numbered
+  (`core.code.assign_new_codes()`). A unit is one source code under one
+  parent, sorted by its first name values. A unit with no source code is
+  one distinct combination of the name column and its consecutive numbered
   siblings (`adm1_name1`, `adm1_name2`, ...) under one parent.
 - Under `replace` and `copy`, units MUST be sorted by
   `core.code.cascade_sort_keys()`: source code first, digit-only codes by
   numeric value (`2` before `10`) ahead of other codes, which sort as text,
   then the name column, then each numbered sibling in order, with a missing
-  value last at every step (see `docs/adr/0161`). A seeded level sorts by
-  its names alone.
+  value last at every step, then the raw source code (see `docs/adr/0161`).
+  A seeded level sorts by its names alone.
 - At the finest level, rows with no source code that share the same names
   under one parent MUST raise `ValueError` naming them, since nothing in
-  the input tells them apart. Rows sharing a source code and names are one
-  unit and get one code.
+  the input tells them apart.
 - Under `replace` and `copy`, a level's raw source value MUST NOT be reused
   as-is (zero-padded or passed through unchanged): it may be non-numeric,
   gappy, or duplicated across siblings, so every value is always re-ranked

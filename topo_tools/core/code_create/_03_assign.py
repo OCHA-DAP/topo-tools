@@ -147,12 +147,12 @@ def _check_uncoded_ties(
     """Raise if finest rows without a source code tie on every name under a parent."""
     keys = ", ".join([f"{parent_sql}::VARCHAR", *(f'"{c}"::VARCHAR' for c in names)])
     repeats = conn.execute(f"""--sql
-        SELECT concat_ws(' > ', {keys}) FROM "{table}"
+        SELECT {keys} FROM "{table}"
         WHERE "{code}" IS NULL
-        GROUP BY ALL HAVING COUNT(*) > 1 ORDER BY 1
+        GROUP BY ALL HAVING COUNT(*) > 1 ORDER BY ALL
     """).fetchall()
     if repeats:
-        examples = ", ".join(repr(r[0]) for r in repeats[:5])
+        examples = ", ".join(repr(" > ".join(map(str, r))) for r in repeats[:5])
         msg = (
             f"{code!r}: {len(repeats)} unit(s) with no source code tie on every "
             f"name under one parent in {table} ({examples}); merge them or tell "
@@ -218,22 +218,28 @@ def _rank_level(  # noqa: PLR0913 (each param is a distinct required input)
     names = name_columns(columns, level.name)
     if finest and not level.seeded:
         _check_uncoded_ties(conn, table, level.code, names, parent_sql)
+    aliases = [f"_name{i}" for i in range(len(names))]
     name_items = "".join(f', "{c}"::VARCHAR AS _name{i}' for i, c in enumerate(names))
-    keys = cascade_sort_keys(
-        None if level.seeded else "orig_code",
-        [f"_name{i}" for i in range(len(names))],
-    )
+    name_aggs = "".join(f", min({a}) AS {a}" for a in aliases)
+    # A coded unit is its code under its parent; names identify only uncoded ones.
+    uncoded_key = f"CASE WHEN orig_code IS NULL THEN row({', '.join(aliases)}) END"
+    keys = cascade_sort_keys(None if level.seeded else "orig_code", aliases)
     key_items = "".join(f", {sql} AS {alias}" for alias, sql in keys.items())
     conn.execute(f"""--sql
         CREATE OR REPLACE TEMP TABLE "{staging}" AS
         SELECT ROW_NUMBER() OVER () AS row_id, *,
                orig_code AS code_val{key_items}
         FROM (
-            SELECT DISTINCT
-                "{level.code}" AS orig_code{name_items},
-                {parent_sql} AS parent_code,
-                {root_sql} AS root_code
-            FROM "{table}"
+            SELECT orig_code, parent_code, root_code{name_aggs}
+            FROM (
+                SELECT
+                    "{level.code}" AS orig_code{name_items},
+                    {parent_sql} AS parent_code,
+                    {root_sql} AS root_code
+                FROM "{table}"
+            ) r
+            GROUP BY orig_code, parent_code, root_code
+                {f", {uncoded_key}" if aliases else ""}
         ) d
     """)
     assign_new_codes(
@@ -241,7 +247,7 @@ def _rank_level(  # noqa: PLR0913 (each param is a distinct required input)
         staging,
         id_column="row_id",
         parent_column="parent_code",
-        sort_columns=list(keys),
+        sort_columns=[*keys, "orig_code"],
         code_column="code_val",
         fmt=fmt,
         level=n,
@@ -254,10 +260,10 @@ def _rank_level(  # noqa: PLR0913 (each param is a distinct required input)
         if parent_column is None
         else f't."{parent_column}"::VARCHAR IS NOT DISTINCT FROM s.parent_code'
     )
-    name_match = "".join(
-        f' AND t."{c}"::VARCHAR IS NOT DISTINCT FROM s._name{i}'
-        for i, c in enumerate(names)
+    same_names = " AND ".join(
+        f't."{c}"::VARCHAR IS NOT DISTINCT FROM s._name{i}' for i, c in enumerate(names)
     )
+    name_match = f" AND (s.orig_code IS NOT NULL OR ({same_names}))" if names else ""
     conn.execute(f"""--sql
         UPDATE "{table}" t
         SET "{level.code}" = s.code_val

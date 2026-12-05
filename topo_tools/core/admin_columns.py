@@ -120,10 +120,9 @@ def check_output_columns(output_columns: dict[str, str]) -> None:
 def output_renames(
     columns: list[str], output_columns: dict[str, str]
 ) -> dict[str, str]:
-    """Map columns per {source: target} templates, siblings following their family.
+    """Map columns per {source: target} templates; own templates beat sibling matches.
 
-    A column named by a template itself wins over a sibling match. Raises
-    ValueError if a renamed column collides with a kept or other renamed one.
+    Raises ValueError if a renamed column collides with a kept or other renamed one.
     """
     renames: dict[str, str] = {}
     for siblings in (False, True):
