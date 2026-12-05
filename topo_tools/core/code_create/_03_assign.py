@@ -302,15 +302,16 @@ def main(  # noqa: PLR0913
     for n, level in sorted(levels.items()):
         if level.seeded:
             seed_code_from_names(conn, table, n, level.code, level.name)
-            if n == max(levels):
-                parent = levels[n - 1].code if n - 1 in levels else None
-                check_unique_names(conn, table, n, level.code, parent)
     if source_codes == "embed":
         _strip_parent_prefixes(conn, table, levels, fmt, integers, root_sql=root_sql)
     if 0 in levels and levels[0].code != root_column:
         root, top = levels[0], levels[1]
         after = (root.name,) if root.name else (top.name, top.code)
         write_root_code(conn, table, root.code, root_sql, after)
+    finest = max(levels)
+    if levels[finest].seeded:
+        parent = levels[finest - 1].code if finest - 1 in levels else None
+        check_unique_names(conn, table, finest, levels[finest].code, parent)
 
     parent_sql = root_sql
     parent_column = root_column

@@ -856,6 +856,26 @@ def test_equal_sort_keys_fall_back_to_raw_code(tmp_path):
     assert got == [("XYZ.001", "010"), ("XYZ.002", "10")]
 
 
+def test_level_without_any_source_code_numbers_by_name(tmp_path):
+    input_path, output_path = tmp_path / "in.parquet", tmp_path / "out.parquet"
+    units = [(None, "Gamma", None), (None, "Alpha", None), (None, "Beta", None)]
+    _write_synthetic(input_path, _flat_rows(units))
+    code_create(
+        input_path,
+        output_path,
+        root_code="XYZ",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES,
+    )
+    got = _fetch(output_path, "adm0_code, adm1_code, adm1_name", "adm1_code")
+    assert got == [
+        ("XYZ", "XYZ.001", "Alpha"),
+        ("XYZ", "XYZ.002", "Beta"),
+        ("XYZ", "XYZ.003", "Gamma"),
+    ]
+
+
 def test_shared_source_code_and_names_stay_one_unit(tmp_path):
     input_path, output_path = tmp_path / "in.parquet", tmp_path / "out.parquet"
     units = [("7", "Desert", None), ("7", "Desert", None), ("3", "Town", None)]

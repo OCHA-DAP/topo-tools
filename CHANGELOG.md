@@ -26,13 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `package` and `package-polygons` take a repeatable `--output-column
   from=to` in place of `--output-name-field` and `--output-code-field`.
   `adm{n}_code1=adm{n}_srcid` renames a numbered sibling on its own.
-
 - `change` and `code-update` round overlap ratios down to 3 decimals, so
   a value shown at or above a threshold passed it.
 
 ### Removed
 
 - `--output-name-field` and `--output-code-field`.
+
+### Fixed
+
+- `code-create` stopping with a missing `adm0` column error on a level
+  with no source codes when `--name-field`/`--code-field` are given.
 
 ## [0.26.5] - 2026-12-05
 
