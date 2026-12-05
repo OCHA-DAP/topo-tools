@@ -32,10 +32,10 @@ sidebar:
   unit makes it exterior, two make it shared, and more than two keep the
   two nearest. Units that overlap by a sliver or meet at a T-junction
   vertex off the other's segment MUST still produce one shared row.
-- A shared-boundary row MUST be produced exactly once per pair of units
-  sharing an edge (`left_fid < right_fid`), never twice. A pair whose
-  polygons only touch at a point (corner touch) MUST produce zero shared
-  rows.
+- Rows sharing every `a_*`/`b_*` value and depth MUST merge into one
+  `LineString` per contiguous run, so a border shows once per run, never
+  twice or split at a finer level's nodes. A pair whose polygons only
+  touch at a point (corner touch) MUST produce zero shared rows.
 - `package-lines` MUST produce the same output on every run of the same
   input.
 - `package-lines` MUST dump every multi-part shared or exterior geometry
@@ -53,7 +53,9 @@ sidebar:
   `code`/`name` for a field with none, e.g. `GID_{n}`), never a raw `fid`. Single-letter
   prefixes keep every generated field name within a Shapefile DBF field's
   10-character limit. There is no `boundary_type` column: a row is
-  exterior exactly when every `b_*` column is `NULL`, never shared.
+  exterior exactly when every `b_*` column is `NULL`, never shared. On a
+  shared row `a_*` MUST be the side whose code at the row's depth sorts
+  first, and every row's line MUST run with the `a_*` unit on its left.
 - `package-lines` MUST classify every shared row by the coarsest detected
   level at which its two sides' code columns first differ, into a depth
   column (`adm_lvl` by default, overridable via `depth_column`). An
