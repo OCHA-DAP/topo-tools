@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-05
+
 ### Added
 
 - `code-update`'s changelog has a `similarity` column: the highest IoU
@@ -1257,7 +1259,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.5...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.5...v0.27.0
 [0.26.5]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.4...v0.26.5
 [0.26.4]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.3...v0.26.4
 [0.26.3]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.2...v0.26.3
