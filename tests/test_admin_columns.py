@@ -4,6 +4,7 @@ import pytest
 
 from topo_tools.core.admin_columns import (
     canonical_order,
+    check_output_columns,
     generic_families,
     output_renames,
     sibling_name,
@@ -92,12 +93,10 @@ def test_prefix_match_needs_a_known_level():
 
 def test_output_renames_maps_templates_and_siblings():
     columns = ["adm2_name", "adm2_name1", "adm2_code", "adm1_code", "adm_lvl"]
-    renames = output_renames(
-        columns, ("adm{n}_name", "adm{n}_code"), (None, "adm{n}_pcode")
-    )
+    renames = output_renames(columns, {"adm{n}_code": "adm{n}_pcode"})
     assert renames == {"adm2_code": "adm2_pcode", "adm1_code": "adm1_pcode"}
     renames = output_renames(
-        columns, ("adm{n}_name", "adm{n}_code"), ("NAME_{n}", "GID_{n}")
+        columns, {"adm{n}_name": "NAME_{n}", "adm{n}_code": "GID_{n}"}
     )
     assert renames == {
         "adm2_name": "NAME_2",
@@ -107,13 +106,36 @@ def test_output_renames_maps_templates_and_siblings():
     }
 
 
+def test_output_renames_own_template_beats_sibling_and_literal_names():
+    columns = ["adm1_code", "adm1_code1", "adm2_code", "adm2_code1", "adm_lvl"]
+    renames = output_renames(
+        columns,
+        {
+            "adm{n}_code": "adm{n}_pcode",
+            "adm{n}_code1": "adm{n}_srcid",
+            "adm_lvl": "level",
+        },
+    )
+    assert renames == {
+        "adm1_code": "adm1_pcode",
+        "adm2_code": "adm2_pcode",
+        "adm1_code1": "adm1_srcid",
+        "adm2_code1": "adm2_srcid",
+        "adm_lvl": "level",
+    }
+
+
 def test_output_renames_rejects_collision():
     with pytest.raises(ValueError, match="collide"):
-        output_renames(
-            ["adm1_code", "adm1_pcode"],
-            ("adm{n}_name", "adm{n}_code"),
-            (None, "adm{n}_pcode"),
-        )
+        output_renames(["adm1_code", "adm1_pcode"], {"adm{n}_code": "adm{n}_pcode"})
+
+
+@pytest.mark.parametrize(
+    "pair", [{"adm{n}_code": "pcode"}, {"adm_lvl": "level{n}"}, {"adm_lvl": ""}]
+)
+def test_check_output_columns_rejects_mismatched_templates(pair):
+    with pytest.raises(ValueError, match="on both sides or on neither"):
+        check_output_columns(pair)
 
 
 def test_generic_families_names_families_by_suffix():

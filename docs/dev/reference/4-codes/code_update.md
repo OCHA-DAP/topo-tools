@@ -114,7 +114,10 @@ parent codes:
 
 - A new code MUST be numbered above every code its parent had at that
   level in OLD, retired codes included, so no OLD code is ever issued to a
-  different unit (see `docs/adr/0126`).
+  different unit (see `docs/adr/0126`). New units under one parent MUST be
+  numbered in the order of `core.code.cascade_sort_keys()` over NEW's own
+  level column, name column and its numbered siblings, as `code-create`
+  sorts them (see `docs/adr/0161`).
 - Without a delimiter, when the next number above the parent's highest
   code doesn't fit the level's width, new codes MUST continue above its
   highest code below the top 10% of the range (`90` at width 2, `900` at
@@ -133,6 +136,9 @@ parent codes:
   or a `split`'s per-child links), every linked pair's own `match_method`
   MUST be collapsed into one value, joined with `"+"` when genuinely
   mixed.
+- `similarity` MUST be the highest IoU among the row's linked pairs, as
+  `change` computes it and rounded down to 3 decimals, and `NULL` on a row
+  with no linked pair (`created`, `removed`).
 - A `'new'`-outcome row's `code_outcome` MUST be overwritten to
   `'overflow'` (reusing `code-create`'s own `10 ** width - 1` capacity
   rule, never under `auto`) when its parent's total
@@ -153,7 +159,7 @@ parent codes:
 - `code-update` MUST always write a changelog, even when it would be
   empty, no geometry column: `level`, `old_code`, `old_name`, `new_code`,
   `new_name`, `relationship_class`, `cluster_id`, `match_method`,
-  `code_outcome` (`retained`/`new`/`retired`/`overflow`), `reason`. A
+  `similarity`, `code_outcome` (`retained`/`new`/`retired`/`overflow`), `reason`. A
   `merge` gives N retired rows plus 1 new row; a `complex` cluster gives
   one row per actually-linked old/new pair from `change`'s own pairwise
   table, never a full N×M cross-product; a `removed` code gives one row

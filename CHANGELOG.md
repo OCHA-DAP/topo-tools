@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `code-update`'s changelog has a `similarity` column: the highest IoU
+  among each row's linked OLD and NEW units. A one-to-one match keeps its
+  code when this is at least `--tau-same`.
+
+### Changed
+
+- `code-create` numbers units within each parent by source code, then
+  name, then each numbered name column, the COD-AB specification's order.
+  A source code of digits only sorts by value (`2` before `10`), ahead of
+  other codes.
+- `code-create` accepts units with no source code under `replace` and
+  `copy`, numbering them after the coded units by name. At the finest
+  level, two such units with the same names under one parent stop the run.
+- `code-update` numbers new units in the same order.
+- `package` and `package-polygons` take a repeatable `--output-column
+  from=to` in place of `--output-name-field` and `--output-code-field`.
+  `adm{n}_code1=adm{n}_srcid` renames a numbered sibling on its own.
+- `change` and `code-update` round overlap ratios down to 3 decimals, so
+  a value shown at or above a threshold passed it.
+
+### Removed
+
+- `--output-name-field` and `--output-code-field`.
+
+### Fixed
+
+- `code-create` stopping with a missing `adm0` column error on a level
+  with no source codes when `--name-field`/`--code-field` are given.
+
 ## [0.26.5] - 2026-12-05
 
 ### Changed

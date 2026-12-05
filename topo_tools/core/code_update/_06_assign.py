@@ -4,7 +4,14 @@ from dataclasses import dataclass
 
 from duckdb import DuckDBPyConnection
 
-from topo_tools.core.code import CodeFormat, assign_new_codes, rewrite_child_code
+from topo_tools.core.change._03_classify import round_down
+from topo_tools.core.code import (
+    CodeFormat,
+    assign_new_codes,
+    cascade_sort_keys,
+    name_columns,
+    rewrite_child_code,
+)
 from topo_tools.core.code_update._02_levels import SideLevels
 
 _RETAIN_CLASSES = {"unchanged", "renamed"}
@@ -48,6 +55,7 @@ class ChangeRow:
     relationship_class: str
     cluster_id: int
     match_method: str | None
+    similarity: float | None
     code_outcome: str
     reason: str
     predecessor_code: str | None
@@ -69,6 +77,14 @@ def _reduce_match_methods(
     return "+".join(sorted(methods)) if methods else None
 
 
+def _best_similarity(
+    pairs: list[tuple[int, int]], lookup: dict[tuple[int, int], float]
+) -> float | None:
+    """Return the highest IoU among the linked pairs, rounded down, or None."""
+    found = [lookup[p] for p in pairs if lookup.get(p) is not None]
+    return round_down(max(found)) if found else None
+
+
 def _collisions(
     rewritten: dict[int, str], original: dict[int, str], old_codes: set[str]
 ) -> set[int]:
@@ -83,6 +99,22 @@ def _collisions(
         else:
             taken.add(rewritten[key])
     return collided
+
+
+def _add_sort_keys(
+    conn: DuckDBPyConnection, staging: str, dissolved: str, n: int, side: SideLevels
+) -> list[str]:
+    """Add code_val and the sort cascade from each new unit's NEW row; return keys."""
+    columns = [r[0] for r in conn.execute(f'DESCRIBE "{dissolved}"').fetchall()]
+    names = name_columns(columns, side.names[n])
+    keys = cascade_sort_keys(f'd."{side.columns[n]}"', [f'd."{c}"' for c in names])
+    key_items = "".join(f", {sql} AS {alias}" for alias, sql in keys.items())
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TEMP TABLE "{staging}" AS
+        SELECT s.*, s.fid_key AS code_val{key_items}
+        FROM "{staging}" s LEFT JOIN "{dissolved}" d ON d.fid = s.b_fid
+    """)
+    return [*keys, "fid_key"]
 
 
 def main(  # noqa: C901, PLR0913, PLR0915
@@ -130,12 +162,11 @@ def main(  # noqa: C901, PLR0913, PLR0915
             raise ValueError(msg)
         return new_code_by_fid[prev_level][parent_fid]
 
-    pair_method = {
-        (a_fid, b_fid): match_method
-        for a_fid, b_fid, match_method in conn.execute(f"""--sql
-            SELECT a_fid, b_fid, match_method FROM "{name}_chg_{n}_03a"
-        """).fetchall()
-    }
+    pair_rows = conn.execute(f"""--sql
+        SELECT a_fid, b_fid, match_method, iou FROM "{name}_chg_{n}_03a"
+    """).fetchall()
+    pair_method = {(a, b): method for a, b, method, _ in pair_rows}
+    pair_iou = {(a, b): iou for a, b, _, iou in pair_rows}
 
     b_rows = conn.execute(f"""--sql
         SELECT side, fid, cluster_id, relationship_class
@@ -190,6 +221,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     relationship_class=rel,
                     cluster_id=cluster_id,
                     match_method=pair_method.get((a_fid, b_fid)),
+                    similarity=_best_similarity([(a_fid, b_fid)], pair_iou),
                     code_outcome="retained",
                     reason=_REASONS[(rel, "retained")],
                     predecessor_code=None,
@@ -209,6 +241,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     relationship_class=rel,
                     cluster_id=cluster_id,
                     match_method=None,
+                    similarity=None,
                     code_outcome="retired",
                     reason=_REASONS[(rel, "retired")],
                     predecessor_code=None,
@@ -231,6 +264,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     match_method=_reduce_match_methods(
                         [(a_fid, b) for b in b_fids], pair_method
                     ),
+                    similarity=_best_similarity([(a_fid, b) for b in b_fids], pair_iou),
                     code_outcome="retired",
                     reason=_REASONS[(rel, "retired")],
                     predecessor_code=None,
@@ -250,6 +284,9 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     "class": rel,
                     "match_method": _reduce_match_methods(
                         [(a, b_fid) for a in a_fids], pair_method
+                    ),
+                    "similarity": _best_similarity(
+                        [(a, b_fid) for a in a_fids], pair_iou
                     ),
                 }
             continue
@@ -282,6 +319,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                 "cluster_id": cluster_id,
                 "class": rel,
                 "match_method": pair_method.get((a_fid, b_fid)),
+                "similarity": _best_similarity([(a_fid, b_fid)], pair_iou),
                 "reason": _COLLIDED_REASON if cluster_id in collided else None,
             }
             continue
@@ -300,6 +338,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     "cluster_id": cluster_id,
                     "class": rel,
                     "match_method": pair_method.get((a_fid, b_fid)),
+                    "similarity": _best_similarity([(a_fid, b_fid)], pair_iou),
                 }
             continue
 
@@ -310,19 +349,20 @@ def main(  # noqa: C901, PLR0913, PLR0915
         staging = f"{name}_assign_{n}_new"
         conn.execute(f"""--sql
             CREATE OR REPLACE TEMP TABLE "{staging}" (
-                fid_key VARCHAR, code_val VARCHAR, parent_code VARCHAR
+                fid_key VARCHAR, b_fid BIGINT, parent_code VARCHAR
             )
         """)
         conn.executemany(
             f'INSERT INTO "{staging}" VALUES (?, ?, ?)',
-            [(k, k, p) for k, p in new_batch],
+            [(k, new_batch_meta[k]["b_fid"], p) for k, p in new_batch],
         )
+        sort_columns = _add_sort_keys(conn, staging, f"{name}_dsl_{n}_b", n, side_b)
         assign_new_codes(
             conn,
             staging,
             id_column="fid_key",
             parent_column="parent_code",
-            sort_columns=["fid_key"],
+            sort_columns=sort_columns,
             code_column="code_val",
             fmt=fmt,
             level=n,
@@ -347,6 +387,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     relationship_class=meta["class"],
                     cluster_id=meta["cluster_id"],
                     match_method=meta["match_method"],
+                    similarity=meta.get("similarity"),
                     code_outcome="new",
                     reason=meta.get("reason") or _REASONS[(meta["class"], "new")],
                     predecessor_code=meta["predecessor"],

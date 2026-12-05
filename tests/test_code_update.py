@@ -7,6 +7,7 @@ from click.testing import CliRunner
 from topo_tools.api.code_create import code_create
 from topo_tools.api.code_update import code_update
 from topo_tools.cli.main import cli
+from topo_tools.core.change._constants import TAU_SAME_DEFAULT
 
 _CHANGELOG_COLUMNS = [
     "level",
@@ -17,6 +18,7 @@ _CHANGELOG_COLUMNS = [
     "relationship_class",
     "cluster_id",
     "match_method",
+    "similarity",
     "code_outcome",
     "reason",
 ]
@@ -239,6 +241,21 @@ def test_modified_gets_new_code_with_predecessor(all_classes_result):
     assert modified[0]["old_code"] == "AA.003"
     assert modified[0]["code_outcome"] == "new"
     assert predecessor_by_code[modified[0]["new_code"]] == "AA.003"
+
+
+def test_changelog_similarity_is_each_units_iou(all_classes_result):
+    rows, _ = all_classes_result
+    by_class = {r["relationship_class"]: r["similarity"] for r in rows}
+    assert by_class["unchanged"] == 1.0
+    assert 0 < by_class["modified"] < TAU_SAME_DEFAULT
+    assert by_class["created"] is None
+    assert by_class["removed"] is None
+    merge = _rows_where(rows, relationship_class="merge")
+    retired = [r["similarity"] for r in merge if r["code_outcome"] == "retired"]
+    new_row = [r["similarity"] for r in merge if r["code_outcome"] == "new"]
+    assert new_row == [max(retired)]
+    split = _rows_where(rows, relationship_class="split")
+    assert all(r["similarity"] is not None for r in split)
 
 
 def test_split_shares_cluster_and_predecessor(all_classes_result):
@@ -594,6 +611,30 @@ def test_split_never_reuses_a_retired_number(tmp_path):
         ("AA-01-04", "AA-01-03"),
         ("AA-01-05", "AA-01-03"),
     ]
+
+
+def test_new_units_numbered_by_source_code_not_row_order(tmp_path):
+    old_rows = [
+        {"adm1_code": "P1", "adm2_code": "P1-01", "wkt": _square(0, 0)},
+        {"adm1_code": "P2", "adm2_code": "P2-01", "wkt": _square(0, 1)},
+        {"adm1_code": "P2", "adm2_code": "P2-02", "wkt": _square(1, 1)},
+    ]
+    raw_path = tmp_path / "raw.parquet"
+    _write_synthetic(raw_path, old_rows)
+    old_coded_path = tmp_path / "old_coded.parquet"
+    code_create(raw_path, old_coded_path, root_code="AA", delimiter="-", min_width=2)
+
+    new_rows = old_rows + [
+        {"adm1_code": "P1", "adm2_code": code, "wkt": _square(x, 0)}
+        for x, code in ((1, "10"), (2, "9"), (3, "2"))
+    ]
+    new_path = tmp_path / "new.parquet"
+    _write_synthetic(new_path, new_rows)
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(old_coded_path, new_path, output_path, tmp_path / "changelog.csv")
+
+    got = _fetch(output_path, "adm2_code", "ST_YMin(geometry), ST_XMin(geometry)")
+    assert got[:4] == [("AA-03-01",), ("AA-03-04",), ("AA-03-03",), ("AA-03-02",)]
 
 
 def test_modified_keeps_code_without_delimiter(tmp_path):

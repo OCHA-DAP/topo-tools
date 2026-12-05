@@ -143,7 +143,7 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    file/layer, report feature count, column names, and a few sample
    p-code/name values via DuckDB. Use the deepest file/layer as the base,
    the only one carried past stage 1 (every ancestor level is derived from it by
-   dissolve in stage 6), and the country's ISO2 code as stage 4's
+   dissolve in stage 6), and the country's ISO3 code as stage 4's
    `--root-code`. State both before continuing, with the base's name, feature count, and why it qualifies,
    plus each level's concept name (Province, District, ...) suggested
    from the source's layer or column names, recorded as `admin_names`
@@ -184,7 +184,7 @@ dropped, codes kept as given, a column dropped), append one sentence
 stating the result to `metadata.json`'s `caveats` list (limits a data
 user should know) or `admin_notes` list (levels, codes and names),
 without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
-"Government codes, prefixed with the ISO2 code"). Set `update_type` to
+"Sequential P-codes, source codes in adm{n}_srcid"). Set `update_type` to
 `minor` only when `change` against `00a_old/` reports no boundary change
 (it defaults to `major`).
 
@@ -261,21 +261,28 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    and check them against both base layers before accepting the output.
 4. [Codes](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/4-codes/how-to.md)
 
-   Show a few code values from each level of the file to code, and ask
-   whether they are source codes to keep as given (issued by the government
-   or agreed with the country office). Then:
+   Show a few code values from each level of the file to code, and from
+   the base-level file in `00a_old/` when present. Then:
 
-   - Yes: `code-create --root-code {ISO2} --delimiter '' --min-width auto --source-codes embed`
-     with `--code-field`/`--name-field` templates naming each level's
-     columns. Ignore `00a_old/`.
-   - No, with `00a_old/`: `code-update`, with the base-level file in
-     `00a_old/` as OLD.
-   - No, without `00a_old/`: `code-create --root-code {ISO2} --delimiter '' --min-width auto`,
-     adding `--source-codes copy` when the codes are another
-     organisation's IDs.
+   - `00a_old/` codes are P-codes in the dotted ISO3 format
+     (`MLI.001.012`): `code-update`, with that file as OLD. Before
+     accepting the result, review the changelog's `modified` rows with the
+     user. `--tau-same` (default 0.98) sets how closely a unit must keep
+     its OLD shape to keep its code, and the changelog's `similarity`
+     column shows each unit's value. A refinement such as a redrawn
+     coastline or a re-matched border can fall below it, small units most
+     often. Render those units over OLD and let the user decide: accept
+     the new codes, or rerun with another `--tau-same`. Record the value
+     used and why in `metadata.json`'s `admin_notes`.
+   - Otherwise: `code-create --root-code {ISO3} --delimiter . --min-width 3`,
+     adding `--source-codes copy` when the file has source codes
+     (government codes, earlier COD-AB P-codes or another organisation's
+     IDs).
 
    Pass the `--code-field`/`--name-field` templates in every case, so the
-   output gets level 0's code column.
+   output gets level 0's code column. If `code-create` stops on units with
+   no source code and the same names, show them to the user and ask
+   whether to merge them or tell them apart.
 
    Code the stage 2 file in place of the stage 3 output when the user
    chose to code the full geometry first.
@@ -315,7 +322,7 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    the stage 3 output, and package that.
 
    After packaging, run `uv run <skill-dir>/scripts/metadata.py {iso3} {version}`
-   with the stage 4 `--code-field` template, from the workspace root. It
+   with `--code-field adm{n}_pcode`, from the workspace root. It
    writes `06_packaging/{iso3}_metadata.csv` and `{iso3}_metadata.parquet`
    with the
    [COD-AB metadata](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/6-packaging/metadata.md)

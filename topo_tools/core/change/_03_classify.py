@@ -4,6 +4,7 @@ Ported from cod-app's change/pipeline/classify.ts.
 """
 
 from dataclasses import dataclass
+from decimal import ROUND_FLOOR, Decimal
 from logging import getLogger
 
 from duckdb import DuckDBPyConnection
@@ -11,6 +12,13 @@ from duckdb import DuckDBPyConnection
 from ._unionfind import UnionFind
 
 logger = getLogger(__name__)
+
+
+def round_down(value: float | None) -> float | None:
+    """Round a ratio down to 3 decimals, so a shown value never passes a threshold."""
+    if value is None:
+        return None
+    return float(Decimal(repr(value)).quantize(Decimal("0.001"), ROUND_FLOOR))
 
 
 @dataclass
@@ -314,9 +322,9 @@ def main(  # noqa: C901, PLR0912, PLR0913, PLR0915 (ported classification algori
                 p.b_name,
                 cls,
                 method,
-                round(p.coverage_a, 3) if p.coverage_a is not None else None,
-                round(p.coverage_b, 3) if p.coverage_b is not None else None,
-                round(p.iou, 3) if p.iou is not None else None,
+                round_down(p.coverage_a),
+                round_down(p.coverage_b),
+                round_down(p.iou),
                 tau_match,
                 tau_same,
                 link_by_code,

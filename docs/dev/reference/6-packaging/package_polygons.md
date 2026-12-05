@@ -45,13 +45,15 @@ sidebar:
   `empty-geometry` row, its `reason` naming the level's code value.
 - `package-polygons` MUST also export an issues report per level, using the same columns as every other tool's issues report. A level's issues report MUST
   be produced only when it has at least one row.
-- `package-polygons` MAY take `output_name_field`/`output_code_field`
-  (each containing a `{n}` placeholder, either or both). When given, every
-  written level MUST rename each column in the input
-  `name_field`/`code_field` family (numbered siblings included) to the matching output template at the same
-  level, leaving every other column unchanged. Either one given without
-  `name_field`/`code_field` MUST raise `ValueError`, as MUST a renamed
-  column colliding with any other output column.
+- `package-polygons` MAY take `output_columns`, a `{from: to}` mapping
+  (CLI: repeated `--output-column from=to`). Every written level MUST
+  rename each column a pair names, leaving every other column unchanged
+  (see `docs/adr/0162`). A pair with `{n}` on both sides MUST rename that
+  family at every level, numbered siblings included (`adm1_code1` follows
+  `adm{n}_code`), unless another pair names the sibling's own template,
+  which MUST win. A pair with no `{n}` MUST rename that one column. A pair
+  with `{n}` on one side only, or an empty side, MUST raise `ValueError`,
+  as MUST a renamed column colliding with any other output column.
 - The finest level's own output MUST be skipped (no file written, no
   `check_overwrite` call) when its computed path resolves to the same file
   as the input; otherwise it MUST be written as a plain copy of the loaded
