@@ -582,18 +582,13 @@ def name_clean(  # noqa: PLR0913, PLR0917
     "detected from the data.",
 )
 @click.option(
-    "--output-name-field",
-    envvar="OUTPUT_NAME_FIELD",
-    default=None,
-    help="Rename the --name-field columns to this pattern in every output, "
-    "e.g. 'adm{n}_label'. Needs --name-field and --code-field.",
-)
-@click.option(
-    "--output-code-field",
-    envvar="OUTPUT_CODE_FIELD",
-    default=None,
-    help="Rename the --code-field columns to this pattern in every output, "
-    "e.g. 'adm{n}_pcode'. Needs --name-field and --code-field.",
+    "--output-column",
+    "output_columns",
+    envvar="OUTPUT_COLUMNS",
+    multiple=True,
+    help="Rename a column in every output, as 'from=to'. Use {n} on both sides "
+    "for each level's column, e.g. 'adm{n}_code=adm{n}_pcode'. Numbered "
+    "siblings follow unless renamed on their own. Repeat for more columns.",
 )
 @click.option(
     "--aggregation",
@@ -648,8 +643,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
     issues_file: str | None,
     name_field: str | None,
     code_field: str | None,
-    output_name_field: str | None,
-    output_code_field: str | None,
+    output_columns: tuple[str, ...],
     aggregations: tuple[str, ...],
     overwrite: bool,  # noqa: FBT001
     threads: int | None,
@@ -683,8 +677,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
             issues_file,
             name_field=name_field,
             code_field=code_field,
-            output_name_field=output_name_field,
-            output_code_field=output_code_field,
+            output_columns=_parse_pairs(output_columns, "--output-column", "from=to"),
             aggregations=_parse_pairs(aggregations, "--aggregation", "column=function"),
             threads=threads,
             tmp_dir=tmp_dir,
@@ -930,18 +923,13 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "detected from the data.",
 )
 @click.option(
-    "--output-name-field",
-    envvar="OUTPUT_NAME_FIELD",
-    default=None,
-    help="Rename the --name-field columns to this pattern in every output, "
-    "e.g. 'adm{n}_label'. Needs --name-field and --code-field.",
-)
-@click.option(
-    "--output-code-field",
-    envvar="OUTPUT_CODE_FIELD",
-    default=None,
-    help="Rename the --code-field columns to this pattern in every output, "
-    "e.g. 'adm{n}_pcode'. Needs --name-field and --code-field.",
+    "--output-column",
+    "output_columns",
+    envvar="OUTPUT_COLUMNS",
+    multiple=True,
+    help="Rename a column in every output, as 'from=to'. Use {n} on both sides "
+    "for each level's column, e.g. 'adm{n}_code=adm{n}_pcode'. Numbered "
+    "siblings follow unless renamed on their own. Repeat for more columns.",
 )
 @click.option(
     "--aggregation",
@@ -1012,8 +1000,7 @@ def package(  # noqa: PLR0913, PLR0917
     output: str | None,
     name_field: str | None,
     code_field: str | None,
-    output_name_field: str | None,
-    output_code_field: str | None,
+    output_columns: tuple[str, ...],
     aggregations: tuple[str, ...],
     min_level: int | None,
     no_clean: bool,  # noqa: FBT001
@@ -1055,8 +1042,7 @@ def package(  # noqa: PLR0913, PLR0917
             output,
             name_field,
             code_field,
-            output_name_field=output_name_field,
-            output_code_field=output_code_field,
+            output_columns=_parse_pairs(output_columns, "--output-column", "from=to"),
             aggregations=_parse_pairs(aggregations, "--aggregation", "column=function"),
             min_level=min_level,
             clean=not no_clean,

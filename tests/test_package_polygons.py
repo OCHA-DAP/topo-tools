@@ -241,8 +241,7 @@ def test_output_templates_rename_written_columns(admin2_input, tmp_path):
         str(tmp_path / "level_{n}.parquet"),
         name_field="adm{n}_name",
         code_field="adm{n}_pcode",
-        output_name_field="adm{n}_label",
-        output_code_field="adm{n}_code",
+        output_columns={"adm{n}_name": "adm{n}_label", "adm{n}_pcode": "adm{n}_code"},
     )
     assert {"adm1_label", "adm1_code"} <= _describe_columns(
         tmp_path / "level_1.parquet"
@@ -252,12 +251,16 @@ def test_output_templates_rename_written_columns(admin2_input, tmp_path):
     assert not {"adm2_name", "adm2_pcode"} & admin2_columns
 
 
-def test_output_templates_require_input_templates(admin2_input):
-    with pytest.raises(ValueError, match="require name_field/code_field"):
-        package_polygons(admin2_input, output_code_field="adm{n}_code")
+def test_output_columns_need_no_input_templates(admin2_input, tmp_path):
+    package_polygons(
+        admin2_input,
+        str(tmp_path / "level_{n}.parquet"),
+        output_columns={"adm{n}_pcode": "adm{n}_code"},
+    )
+    assert "adm1_code" in _describe_columns(tmp_path / "level_1.parquet")
 
 
-def test_cli_package_output_code_field(admin2_input, tmp_path):
+def test_cli_package_output_column(admin2_input, tmp_path):
     result = CliRunner().invoke(
         cli,
         [
@@ -270,8 +273,8 @@ def test_cli_package_output_code_field(admin2_input, tmp_path):
             "adm{n}_name",
             "--code-field",
             "adm{n}_pcode",
-            "--output-code-field",
-            "adm{n}_code",
+            "--output-column",
+            "adm{n}_pcode=adm{n}_code",
         ],
     )
     assert result.exit_code == 0, result.output

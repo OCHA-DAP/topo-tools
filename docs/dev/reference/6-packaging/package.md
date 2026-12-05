@@ -88,9 +88,8 @@ sidebar:
   sub-calls: `package-polygons` writes no level below it, and
   `package-points`/`package-lines` write no row whose depth is below it,
   outer edges included.
-- `output_name_field`/`output_code_field` (CLI:
-  `--output-name-field`/`--output-code-field`) MUST be passed through to
-  `package-polygons` only; `package-points` and `package-lines` write
+- `output_columns` (CLI: repeated `--output-column`) MUST be passed
+  through to `package-polygons` only; `package-points` and `package-lines` write
   generic per-role columns, not template-named ones.
 - `package` MUST NOT expose `depth_column`: `package-points` and
   `package-lines` each run with their own default (`adm_lvl`), replacing an

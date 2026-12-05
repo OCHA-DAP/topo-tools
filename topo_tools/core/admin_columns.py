@@ -106,29 +106,41 @@ def family_level(column: str, template: str) -> int | None:
     return int(match[1]) if match else None
 
 
-def output_renames(
-    columns: list[str],
-    templates: tuple[str, str],
-    output_templates: tuple[str | None, str | None],
-) -> dict[str, str]:
-    """Map each (name, code) template column and sibling to its output template.
+def check_output_columns(output_columns: dict[str, str]) -> None:
+    """Raise unless each pair has `{n}` on both sides or on neither."""
+    for source, target in output_columns.items():
+        if not source or not target or ("{n}" in source) != ("{n}" in target):
+            msg = (
+                f"output column {source!r}={target!r}: give both names, with "
+                "{n} on both sides or on neither"
+            )
+            raise ValueError(msg)
 
-    Raises ValueError if a renamed column collides with a kept or other renamed one.
+
+def output_renames(
+    columns: list[str], output_columns: dict[str, str]
+) -> dict[str, str]:
+    """Map columns per {source: target} templates, siblings following their family.
+
+    A column named by a template itself wins over a sibling match. Raises
+    ValueError if a renamed column collides with a kept or other renamed one.
     """
     renames: dict[str, str] = {}
-    for template, output in reversed(
-        list(zip(templates, output_templates, strict=True))
-    ):
-        if output is None:
-            continue
-        pattern = _family_pattern(template)
-        for column in columns:
-            if column in renames or not (match := pattern.match(column)):
+    for siblings in (False, True):
+        for source, target in output_columns.items():
+            if "{n}" not in source:
+                if not siblings and source in columns:
+                    renames[source] = target
                 continue
-            target = output.format(n=int(match[1]))
-            renames[column] = (
-                sibling_name(target, int(match[2])) if match[2] else target
-            )
+            pattern = _family_pattern(source)
+            for column in columns:
+                match = pattern.match(column)
+                if column in renames or not match or bool(match[2]) != siblings:
+                    continue
+                name = target.format(n=int(match[1]))
+                renames[column] = (
+                    sibling_name(name, int(match[2])) if siblings else name
+                )
     targets = list(renames.values())
     kept = set(columns) - set(renames)
     collisions = sorted({t for t in targets if t in kept or targets.count(t) > 1})

@@ -36,7 +36,7 @@ def _export_one(
     conn: DuckDBPyConnection,
     name: str,
     item: LevelOutput,
-    renames: tuple[tuple[str, str], tuple[str | None, str | None]] | None,
+    renames: dict[str, str] | None,
     *,
     check_topology: bool,
 ) -> None:
@@ -86,7 +86,7 @@ def _export_one(
         conn,
         item.table,
         item.dest,
-        renames=output_renames(columns, *renames) if renames else None,
+        renames=output_renames(columns, renames) if renames else None,
     )
     export_issues_table(conn, issues_table, item.issues_dest)
     conn.execute(f'DROP TABLE IF EXISTS "{issues_table}"')
@@ -99,14 +99,11 @@ def main(  # noqa: PLR0913
     name: str,
     items: list[LevelOutput],
     *,
-    renames: tuple[tuple[str, str], tuple[str | None, str | None]] | None = None,
+    renames: dict[str, str] | None = None,
     check_topology: bool = True,
     debug: bool = False,
 ) -> None:
-    """Export every level with a non-None dest; drop intermediates unless debug.
-
-    renames is ((name_field, code_field), (output_name_field, output_code_field)).
-    """
+    """Export every level with a non-None dest; drop intermediates unless debug."""
     for item in items:
         if item.dest is not None:
             _export_one(conn, name, item, renames, check_topology=check_topology)
