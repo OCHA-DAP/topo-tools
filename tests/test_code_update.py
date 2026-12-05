@@ -7,6 +7,7 @@ from click.testing import CliRunner
 from topo_tools.api.code_create import code_create
 from topo_tools.api.code_update import code_update
 from topo_tools.cli.main import cli
+from topo_tools.core.change._constants import TAU_SAME_DEFAULT
 
 _CHANGELOG_COLUMNS = [
     "level",
@@ -17,6 +18,7 @@ _CHANGELOG_COLUMNS = [
     "relationship_class",
     "cluster_id",
     "match_method",
+    "similarity",
     "code_outcome",
     "reason",
 ]
@@ -239,6 +241,15 @@ def test_modified_gets_new_code_with_predecessor(all_classes_result):
     assert modified[0]["old_code"] == "AA.003"
     assert modified[0]["code_outcome"] == "new"
     assert predecessor_by_code[modified[0]["new_code"]] == "AA.003"
+
+
+def test_changelog_similarity_is_each_units_iou(all_classes_result):
+    rows, _ = all_classes_result
+    by_class = {r["relationship_class"]: r["similarity"] for r in rows}
+    assert by_class["unchanged"] == 1.0
+    assert 0 < by_class["modified"] < TAU_SAME_DEFAULT
+    assert by_class["created"] is None
+    assert by_class["removed"] is None
 
 
 def test_split_shares_cluster_and_predecessor(all_classes_result):

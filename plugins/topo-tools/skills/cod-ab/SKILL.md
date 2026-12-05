@@ -265,7 +265,15 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    the base-level file in `00a_old/` when present. Then:
 
    - `00a_old/` codes are P-codes in the dotted ISO3 format
-     (`MLI.001.012`): `code-update`, with that file as OLD.
+     (`MLI.001.012`): `code-update`, with that file as OLD. Before
+     accepting the result, review the changelog's `modified` rows with the
+     user. `--tau-same` (default 0.98) sets how closely a unit must keep
+     its OLD shape to keep its code, and the changelog's `similarity`
+     column shows each unit's value. A refinement such as a redrawn
+     coastline or a re-matched border can fall below it, small units most
+     often. Render those units over OLD and let the user decide: accept
+     the new codes, or rerun with another `--tau-same`. Record the value
+     used and why in `metadata.json`'s `admin_notes`.
    - Otherwise: `code-create --root-code {ISO3} --delimiter . --min-width 3`,
      adding `--source-codes copy` when the file has source codes
      (government codes, earlier COD-AB P-codes or another organisation's

@@ -136,6 +136,9 @@ parent codes:
   or a `split`'s per-child links), every linked pair's own `match_method`
   MUST be collapsed into one value, joined with `"+"` when genuinely
   mixed.
+- `similarity` MUST be the highest IoU among the row's linked pairs, as
+  `change` computes it and rounded to 3 decimals, and `NULL` on a row
+  with no linked pair (`created`, `removed`).
 - A `'new'`-outcome row's `code_outcome` MUST be overwritten to
   `'overflow'` (reusing `code-create`'s own `10 ** width - 1` capacity
   rule, never under `auto`) when its parent's total
@@ -156,7 +159,7 @@ parent codes:
 - `code-update` MUST always write a changelog, even when it would be
   empty, no geometry column: `level`, `old_code`, `old_name`, `new_code`,
   `new_name`, `relationship_class`, `cluster_id`, `match_method`,
-  `code_outcome` (`retained`/`new`/`retired`/`overflow`), `reason`. A
+  `similarity`, `code_outcome` (`retained`/`new`/`retired`/`overflow`), `reason`. A
   `merge` gives N retired rows plus 1 new row; a `complex` cluster gives
   one row per actually-linked old/new pair from `change`'s own pairwise
   table, never a full N×M cross-product; a `removed` code gives one row

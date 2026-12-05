@@ -153,11 +153,12 @@ def main(  # noqa: PLR0913
         CREATE OR REPLACE TEMP TABLE "{changelog_table}" (
             level INTEGER, old_code VARCHAR, old_name VARCHAR, new_code VARCHAR,
             new_name VARCHAR, relationship_class VARCHAR, cluster_id INTEGER,
-            match_method VARCHAR, code_outcome VARCHAR, reason VARCHAR
+            match_method VARCHAR, similarity DOUBLE, code_outcome VARCHAR,
+            reason VARCHAR
         )
     """)
     conn.executemany(
-        f'INSERT INTO "{changelog_table}" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        f'INSERT INTO "{changelog_table}" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
             (
                 row.level,
@@ -168,6 +169,7 @@ def main(  # noqa: PLR0913
                 row.relationship_class,
                 row.cluster_id,
                 row.match_method,
+                row.similarity,
                 row.code_outcome,
                 row.reason,
             )

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `code-update`'s changelog has a `similarity` column: each unit's IoU with
+  its OLD counterpart, as compared against `--tau-same`.
+
 ### Changed
 
 - `code-create` numbers units within each parent by source code, then

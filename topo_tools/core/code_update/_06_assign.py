@@ -54,6 +54,7 @@ class ChangeRow:
     relationship_class: str
     cluster_id: int
     match_method: str | None
+    similarity: float | None
     code_outcome: str
     reason: str
     predecessor_code: str | None
@@ -73,6 +74,14 @@ def _reduce_match_methods(
     """Collapse every linked pair's own match_method to one value, joined if mixed."""
     methods = {lookup[p] for p in pairs if p in lookup}
     return "+".join(sorted(methods)) if methods else None
+
+
+def _best_similarity(
+    pairs: list[tuple[int, int]], lookup: dict[tuple[int, int], float]
+) -> float | None:
+    """Return the highest IoU among the linked pairs, rounded, or None."""
+    found = [lookup[p] for p in pairs if lookup.get(p) is not None]
+    return round(max(found), 3) if found else None
 
 
 def _collisions(
@@ -152,12 +161,11 @@ def main(  # noqa: C901, PLR0913, PLR0915
             raise ValueError(msg)
         return new_code_by_fid[prev_level][parent_fid]
 
-    pair_method = {
-        (a_fid, b_fid): match_method
-        for a_fid, b_fid, match_method in conn.execute(f"""--sql
-            SELECT a_fid, b_fid, match_method FROM "{name}_chg_{n}_03a"
-        """).fetchall()
-    }
+    pair_rows = conn.execute(f"""--sql
+        SELECT a_fid, b_fid, match_method, iou FROM "{name}_chg_{n}_03a"
+    """).fetchall()
+    pair_method = {(a, b): method for a, b, method, _ in pair_rows}
+    pair_iou = {(a, b): iou for a, b, _, iou in pair_rows}
 
     b_rows = conn.execute(f"""--sql
         SELECT side, fid, cluster_id, relationship_class
@@ -212,6 +220,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     relationship_class=rel,
                     cluster_id=cluster_id,
                     match_method=pair_method.get((a_fid, b_fid)),
+                    similarity=_best_similarity([(a_fid, b_fid)], pair_iou),
                     code_outcome="retained",
                     reason=_REASONS[(rel, "retained")],
                     predecessor_code=None,
@@ -231,6 +240,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     relationship_class=rel,
                     cluster_id=cluster_id,
                     match_method=None,
+                    similarity=None,
                     code_outcome="retired",
                     reason=_REASONS[(rel, "retired")],
                     predecessor_code=None,
@@ -253,6 +263,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     match_method=_reduce_match_methods(
                         [(a_fid, b) for b in b_fids], pair_method
                     ),
+                    similarity=_best_similarity([(a_fid, b) for b in b_fids], pair_iou),
                     code_outcome="retired",
                     reason=_REASONS[(rel, "retired")],
                     predecessor_code=None,
@@ -272,6 +283,9 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     "class": rel,
                     "match_method": _reduce_match_methods(
                         [(a, b_fid) for a in a_fids], pair_method
+                    ),
+                    "similarity": _best_similarity(
+                        [(a, b_fid) for a in a_fids], pair_iou
                     ),
                 }
             continue
@@ -304,6 +318,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                 "cluster_id": cluster_id,
                 "class": rel,
                 "match_method": pair_method.get((a_fid, b_fid)),
+                "similarity": _best_similarity([(a_fid, b_fid)], pair_iou),
                 "reason": _COLLIDED_REASON if cluster_id in collided else None,
             }
             continue
@@ -322,6 +337,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     "cluster_id": cluster_id,
                     "class": rel,
                     "match_method": pair_method.get((a_fid, b_fid)),
+                    "similarity": _best_similarity([(a_fid, b_fid)], pair_iou),
                 }
             continue
 
@@ -370,6 +386,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     relationship_class=meta["class"],
                     cluster_id=meta["cluster_id"],
                     match_method=meta["match_method"],
+                    similarity=meta.get("similarity"),
                     code_outcome="new",
                     reason=meta.get("reason") or _REASONS[(meta["class"], "new")],
                     predecessor_code=meta["predecessor"],
