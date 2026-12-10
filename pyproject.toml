@@ -21,7 +21,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/OCHA-DAP/topo-tools"
-Documentation = "https://cod.unocha.org/tools/docs/"
+Documentation = "https://mango-stone-07b513303.3.azurestaticapps.net/tools/docs/"
 Repository = "https://github.com/OCHA-DAP/topo-tools"
 Issues = "https://github.com/OCHA-DAP/topo-tools/issues"
 
