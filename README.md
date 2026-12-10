@@ -11,7 +11,7 @@
 for cleaning and reconciling administrative boundary polygons, usable from
 the CLI or as a Python package.
 
-Full documentation: <https://cod.unocha.org/tools/docs/>
+Full documentation: <https://mango-stone-07b513303.3.azurestaticapps.net/tools/docs/>
 
 | Tool | Description |
 | --- | --- |
