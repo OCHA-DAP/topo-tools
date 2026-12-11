@@ -42,10 +42,7 @@ its own `adm_lvl` real-depth stamp; `global/admin4/admin4.parquet` (the
 finest, 217,271 rows) is the right single input for any of these tools,
 combining every level's rows in one file. Structural auto-detection (the
 default, no `--name-field`/`--code-field` needed) finds every level
-regardless of naming convention, `_pcode` included. Since the file already
-has its own `adm_lvl` column, pass `--depth-column` set to something else
-(e.g. `pkg_lvl`) to `package-points`/`package-lines`, or they raise
-`ValueError` on the name collision rather than silently overwriting it.
+regardless of naming convention, `_pcode` included.
 `iso3` filters down to one country's rows for a smaller/faster run (e.g.
 `IDN` at 81,693 rows, `PHL` at 42,019, both large enough for a real
 mid-scale stress test without the full global run's cost).

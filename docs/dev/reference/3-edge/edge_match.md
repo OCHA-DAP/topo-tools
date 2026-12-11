@@ -202,7 +202,7 @@ See [edge-extend](edge_extend.md) for the rules `edge-match` shares with it.
   (both the single-file step loop and the multi-file combine path).
   `name_field`/`code_field`/`--name-field`/`--code-field` (given together
   or both omitted; omitted falls back to structural auto-detection) and
-  `depth_column`/`--depth-column` (default `adm_lvl`) narrow it; all MUST
+  `depth_column`/`--depth-column` (default `level`) narrow it; all MUST
   raise `ValueError` if given without `fill_schema=True`.
   `edge-match` MUST raise `ValueError` if `depth_column` already names an
   existing column when `fill_schema` is set. `fill_schema` is independent

@@ -112,12 +112,12 @@ def test_auto_detected_code_uses_source_naming_and_drops_finest_only_attribute(
             ).fetchall()
         }
         level1_pcode = conn.execute(
-            f"SELECT pcode FROM '{output_path}' WHERE adm_lvl = 1 ORDER BY pcode"
+            f"SELECT pcode FROM '{output_path}' WHERE level = 1 ORDER BY pcode"
         ).fetchall()
         level2_pcode = conn.execute(
-            f"SELECT pcode FROM '{output_path}' WHERE adm_lvl = 2 ORDER BY pcode"
+            f"SELECT pcode FROM '{output_path}' WHERE level = 2 ORDER BY pcode"
         ).fetchall()
-    assert {"pcode", "adm_lvl", "geometry"} <= columns
+    assert {"pcode", "level", "geometry"} <= columns
     assert "adm1_pcode" not in columns
     assert "adm2_pcode" not in columns
     assert "office_status" not in columns
@@ -141,11 +141,11 @@ def test_auto_detected_constant_root_becomes_its_own_level_zero_row(
             ).fetchall()
         }
         level0 = conn.execute(f"""
-            SELECT pcode, name FROM '{output_path}' WHERE adm_lvl = 0
+            SELECT pcode, name FROM '{output_path}' WHERE level = 0
         """).fetchall()
         other_levels = conn.execute(f"""
             SELECT DISTINCT pcode, name FROM '{output_path}'
-            WHERE adm_lvl != 0 AND pcode IN ('Z', 'P1', 'P2')
+            WHERE level != 0 AND pcode IN ('Z', 'P1', 'P2')
             ORDER BY pcode
         """).fetchall()
     assert not {"adm0_pcode", "adm0_name"} & columns
@@ -169,11 +169,11 @@ def test_word_anchored_constant_root_becomes_its_own_level_zero_row(
             ).fetchall()
         }
         level0 = conn.execute(f"""
-            SELECT code, name FROM '{output_path}' WHERE adm_lvl = 0
+            SELECT code, name FROM '{output_path}' WHERE level = 0
         """).fetchall()
         other_levels = conn.execute(f"""
             SELECT DISTINCT code, name FROM '{output_path}'
-            WHERE adm_lvl != 0 AND code IN ('Z', 'P1', 'P2')
+            WHERE level != 0 AND code IN ('Z', 'P1', 'P2')
             ORDER BY code
         """).fetchall()
     assert not {"country_code", "country_name", "state_code", "county_code"} & columns
@@ -203,7 +203,7 @@ def test_bare_constant_root_code_lands_under_code(tmp_path, with_names):
 
     with duckdb.connect() as conn:
         level0 = conn.execute(f"""
-            SELECT columns('^(code|name)$') FROM '{output_path}' WHERE adm_lvl = 0
+            SELECT columns('^(code|name)$') FROM '{output_path}' WHERE level = 0
         """).fetchall()
     assert level0 == ([("Z", "Zed")] if with_names else [("Z",)])
 
@@ -229,7 +229,7 @@ def test_row_count_matches_units_per_level(admin2_input, tmp_path):
         conn.execute("LOAD spatial")
         counts = dict(
             conn.execute(
-                f"SELECT adm_lvl, COUNT(*) FROM '{output_path}' GROUP BY adm_lvl"
+                f"SELECT level, COUNT(*) FROM '{output_path}' GROUP BY level"
             ).fetchall()
         )
     expected_level1_count = 2
@@ -253,7 +253,7 @@ def test_every_point_covered_by_its_own_polygon(admin2_input, tmp_path):
             SELECT COUNT(*) FROM '{output_path}' p
             JOIN '{admin2_input}' src
               ON src.adm2_pcode IS NOT DISTINCT FROM p.pcode
-            WHERE p.adm_lvl = 2
+            WHERE p.level = 2
               AND NOT ST_Covers(ST_SetCRS(src.geom, 'OGC:CRS84'), p.geometry)
         """).fetchone()[0]
     assert uncovered == 0
@@ -278,7 +278,7 @@ def test_own_level_code_is_generic_no_ancestor_column(admin2_input, tmp_path):
                 f"DESCRIBE SELECT * FROM '{output_path}'"
             ).fetchall()
         }
-    assert {"pcode", "adm_lvl", "geometry"} <= columns
+    assert {"pcode", "level", "geometry"} <= columns
     assert "adm1_pcode" not in columns
     assert "adm2_pcode" not in columns
 
@@ -317,10 +317,10 @@ def test_explicit_schema_keeps_own_level_siblings_drops_ancestors(tmp_path):
             for r in conn.execute(f"DESCRIBE SELECT * FROM '{output_path}'").fetchall()
         ]
         out = conn.execute(f"""
-            SELECT adm_lvl, id, name, name1, pcode FROM '{output_path}'
-            ORDER BY adm_lvl, id
+            SELECT level, id, name, name1, pcode FROM '{output_path}'
+            ORDER BY level, id
         """).fetchall()
-    assert columns == ["geometry", "id", "name", "name1", "pcode", "adm_lvl"]
+    assert columns == ["geometry", "id", "name", "name1", "pcode", "level"]
     assert out == [
         (0, "Z", "Zed", "Zedd", "ZZ"),
         (1, "P1", "nP1", "mP1", "xP1"),
@@ -355,7 +355,7 @@ def test_unanchored_level_writes_generic_code_and_name(tmp_path):
         )
         columns = [d[0] for d in result.description]
         out = result.fetchall()
-    assert columns == ["code", "name", "adm_lvl"]
+    assert columns == ["code", "name", "level"]
     assert out == [("A1", "nA1", 1), ("A2", "nA2", 1), ("B1", "nB1", 1)]
 
 
@@ -371,7 +371,7 @@ def test_custom_depth_column(admin2_input, tmp_path):
         output_path,
         name_field="adm{n}_name",
         code_field="adm{n}_pcode",
-        depth_column="level",
+        depth_column="adm_lvl",
         overwrite=True,
     )
     with duckdb.connect() as conn:
@@ -382,12 +382,12 @@ def test_custom_depth_column(admin2_input, tmp_path):
                 f"DESCRIBE SELECT * FROM '{output_path}'"
             ).fetchall()
         }
-    assert "level" in columns
-    assert "adm_lvl" not in columns
+    assert "adm_lvl" in columns
+    assert "level" not in columns
 
 
 def test_existing_depth_column_replaced(tmp_path):
-    rows = [{**r, "adm_lvl": 9} for r in _ROWS]
+    rows = [{**r, "level": 9} for r in _ROWS]
     input_path = tmp_path / "admin2.parquet"
     output_path = tmp_path / "points.parquet"
     _write_synthetic(input_path, rows)
@@ -400,7 +400,7 @@ def test_existing_depth_column_replaced(tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         rows = conn.execute(
-            f"SELECT pcode, adm_lvl FROM '{output_path}' ORDER BY pcode"
+            f"SELECT pcode, level FROM '{output_path}' ORDER BY pcode"
         ).fetchall()
     assert rows == [("A1", 2), ("A2", 2), ("B1", 2), ("P1", 1), ("P2", 1)]
 

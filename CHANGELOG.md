@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `schema-fill`, `edge-match`, `edge-mosaic`, `package-points`, `package-lines`
+  and `package` name the depth column `level` by default, matching HDX COD-AB
+  layers; `--depth-column adm_lvl` keeps the earlier name. `schema-fill`
+  raises on an input that already has a `level` column.
+
 ## [0.27.0] - 2026-12-05
 
 ### Added

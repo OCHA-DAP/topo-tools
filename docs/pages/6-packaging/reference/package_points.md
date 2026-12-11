@@ -21,7 +21,7 @@ Each point is the spot inside the unit farthest from its edges, so it always fal
 
 - `--name-field TEXT`: Name column of each level, with {n} for the level number, e.g. 'adm{n}_name'. Give it with `--code-field`. Without both, levels are detected from the data.
 - `--code-field TEXT`: Code column of each level, with {n} for the level number, e.g. 'adm{n}_code'. Give it with `--name-field`. Without both, levels are detected from the data.
-- `--depth-column TEXT`: Name of the added column holding each point's admin level. [default: adm_lvl]
+- `--depth-column TEXT`: Name of the added column holding each point's admin level. [default: level]
 - `--overwrite BOOLEAN`: Replace output files that already exist. Pass `--overwrite=false` to stop with an error instead. [default: True]
 - `--threads INTEGER`: Number of threads DuckDB uses (default: all CPU cores).
 - `--debug`: Keep intermediate tables, export them to Parquet, and log the time and memory each query takes.

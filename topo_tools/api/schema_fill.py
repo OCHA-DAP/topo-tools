@@ -43,7 +43,7 @@ def fill(  # noqa: PLR0913
     overwrite: bool = True,
     debug: bool = False,
     step: str | None = None,
-    depth_column: str = "adm_lvl",
+    depth_column: str = "level",
 ) -> None:
     """Cascade admin-hierarchy columns down for one input file.
 

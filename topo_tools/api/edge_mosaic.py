@@ -96,7 +96,7 @@ def mosaic(  # noqa: C901, PLR0912, PLR0913, PLR0915
     fill_schema: bool = False,
     name_field: str | None = None,
     code_field: str | None = None,
-    depth_column: str = "adm_lvl",
+    depth_column: str = "level",
     original_paths: str | Path | list[str | Path] | None = None,
 ) -> None:
     """Fit one or more already-extended input layers into a new overlay layer."""

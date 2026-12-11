@@ -92,7 +92,7 @@ sidebar:
   through to `package-polygons` only; `package-points` and `package-lines` write
   generic per-role columns, not template-named ones.
 - `package` MUST NOT expose `depth_column`: `package-points` and
-  `package-lines` each run with their own default (`adm_lvl`), replacing an
+  `package-lines` each run with their own default (`level`), replacing an
   input column of the same name.
 
 ## Examples

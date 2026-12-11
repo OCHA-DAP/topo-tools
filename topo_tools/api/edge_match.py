@@ -91,7 +91,7 @@ def match(  # noqa: C901, PLR0912, PLR0913, PLR0915
     fill_schema: bool = False,
     name_field: str | None = None,
     code_field: str | None = None,
-    depth_column: str = "adm_lvl",
+    depth_column: str = "level",
 ) -> None:
     """Match one or more input layers to their best-overlapping overlay polygon."""
     if match_column is not None and (overlay_match_column or input_match_column):

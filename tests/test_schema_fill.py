@@ -119,8 +119,8 @@ def test_fills_down_and_stamps_depth(leaf_input, tmp_path):
     fill(leaf_input, output_path=output_path, overwrite=True)
 
     cols, by_code = _fetch(output_path)
-    assert "adm_lvl" in cols
-    lvl = cols.index("adm_lvl")
+    assert "level" in cols
+    lvl = cols.index("level")
     name3 = cols.index("adm3_name")
 
     row_aa0101 = by_code[("AA", "AA01", "AA0101")]
@@ -144,7 +144,7 @@ def test_keeps_input_column_order(tmp_path):
     )
     fill(input_path, output_path=output_path, overwrite=True)
     cols, _ = _fetch(output_path)
-    assert cols == [*order, "adm1_code", "adm_lvl"]
+    assert cols == [*order, "adm1_code", "level"]
 
 
 def test_extends_to_a_single_level(admin1_only_input, tmp_path):
@@ -154,7 +154,7 @@ def test_extends_to_a_single_level(admin1_only_input, tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         rows = conn.execute(
-            f"SELECT adm1_code, adm_lvl FROM '{output_path}' ORDER BY adm1_code"
+            f"SELECT adm1_code, level FROM '{output_path}' ORDER BY adm1_code"
         ).fetchall()
     assert rows == [("AA", 1), ("BB", 1)]
 
@@ -225,7 +225,7 @@ def test_custom_target_schema(tmp_path):
                 f"DESCRIBE SELECT * FROM '{output_path}'"
             ).fetchall()
         }
-    assert "adm_lvl" in cols
+    assert "level" in cols
 
 
 def test_mismatched_name_code_prefixes_both_fill(tmp_path):
@@ -261,7 +261,7 @@ def test_mismatched_name_code_prefixes_both_fill(tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         result = conn.execute(
-            f"SELECT NAME_2, adm_lvl FROM '{output_path}' ORDER BY GID_2"
+            f"SELECT NAME_2, level FROM '{output_path}' ORDER BY GID_2"
         ).fetchall()
     assert result == [("District1", _LEVEL_2), (None, _LEVEL_2)]
 
@@ -279,7 +279,7 @@ def test_custom_depth_column_name(leaf_input, tmp_path):
             ).fetchall()
         }
     assert "my_depth" in cols
-    assert "adm_lvl" not in cols
+    assert "level" not in cols
 
 
 def test_fills_fieldmaps_shaped_column_family_set(tmp_path):
@@ -327,7 +327,7 @@ def test_fills_fieldmaps_shaped_column_family_set(tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         result = conn.execute(
-            f"SELECT adm2_src, adm2_name, adm2_name1, adm2_name2, adm_lvl "
+            f"SELECT adm2_src, adm2_name, adm2_name1, adm2_name2, level "
             f"FROM '{output_path}' ORDER BY adm1_id, adm2_id"
         ).fetchall()
     assert result == [
@@ -337,7 +337,7 @@ def test_fills_fieldmaps_shaped_column_family_set(tmp_path):
 
 
 def test_dissolve_after_fill_keeps_lvl_column(leaf_input, tmp_path):
-    """Once filled, plain dissolve builds each level, auto-keeping adm_lvl."""
+    """Once filled, plain dissolve builds each level, auto-keeping level."""
     filled_path = tmp_path / "filled.parquet"
     fill(leaf_input, output_path=filled_path, overwrite=True)
 
@@ -352,7 +352,7 @@ def test_dissolve_after_fill_keeps_lvl_column(leaf_input, tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         rows = conn.execute(
-            f"SELECT adm2_code, adm_lvl FROM '{adm2_path}' ORDER BY adm2_code"
+            f"SELECT adm2_code, level FROM '{adm2_path}' ORDER BY adm2_code"
         ).fetchall()
     assert rows == [("AA01", 3), ("AA02", 2), ("BB", 1)]
 
@@ -390,7 +390,7 @@ def test_falls_back_to_level_zero_when_present(tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         result = conn.execute(
-            f"SELECT adm0_code, adm1_code, adm1_name, adm_lvl "
+            f"SELECT adm0_code, adm1_code, adm1_name, level "
             f"FROM '{output_path}' ORDER BY adm0_code, adm1_code"
         ).fetchall()
     assert result == [
@@ -431,7 +431,7 @@ def test_pins_to_each_rows_own_real_depth_by_default(tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         row = conn.execute(
-            "SELECT adm2_name, adm3_code, adm3_name, adm_lvl "
+            "SELECT adm2_name, adm3_code, adm3_name, level "
             f"FROM '{output_path}' WHERE adm2_code = 'DZ01'"
         ).fetchone()
 
@@ -484,7 +484,7 @@ def test_per_row_depth_scoping(tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         result = conn.execute(
-            "SELECT adm1_code, adm2_name, adm3_name, adm_lvl "
+            "SELECT adm1_code, adm2_name, adm3_name, level "
             f"FROM '{output_path}' ORDER BY adm1_code, adm3_code LIMIT 3"
         ).fetchall()
 
@@ -496,10 +496,10 @@ def test_per_row_depth_scoping(tmp_path):
 
 
 def test_depth_column_collision_raises(tmp_path):
-    rows = [{**row, "adm_lvl": 1} for row in _LEAF_ROWS]
+    rows = [{**row, "level": 1} for row in _LEAF_ROWS]
     path = tmp_path / "collision.parquet"
     _write_synthetic(path, rows)
-    with pytest.raises(ValueError, match=r"adm_lvl.*already exists"):
+    with pytest.raises(ValueError, match=r"level.*already exists"):
         fill(path, overwrite=True)
 
 

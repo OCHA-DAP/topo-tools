@@ -28,7 +28,7 @@ sidebar:
 ## Filling
 
 - `schema-fill` MUST append one new column, named by `depth_column`
-  (`--depth-column` on the CLI, defaulting to `adm_lvl`), stamping each
+  (`--depth-column` on the CLI, defaulting to `level`), stamping each
   row with the deepest level whose *original* (pre-fill) code column was
   non-NULL. This is the only signal distinguishing a genuine leaf-level
   row from a coarser row whose deeper columns were only ever filled down.
@@ -65,7 +65,7 @@ sidebar:
 - `step`, if given, MUST be one of `inputs`, `fill`, `outputs`; any other
   value MUST raise `ValueError`.
 - `schema-fill` MAY accept `depth_column`/`--depth-column`, overriding the
-  `adm_lvl` default name for the stamped depth column.
+  `level` default name for the stamped depth column.
 
 ## Examples
 

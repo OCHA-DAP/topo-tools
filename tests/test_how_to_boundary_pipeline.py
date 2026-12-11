@@ -142,5 +142,5 @@ def test_package_produces_full_bundle(pipeline, tmp_path):
 
     assert (output_dir / "admin1.parquet").exists()
     assert (output_dir / "admin2.parquet").exists()
-    points = _rows(output_dir / "points.parquet", "adm_lvl")
+    points = _rows(output_dir / "points.parquet", "level")
     assert sorted(points) == [(1,)] * 2 + [(2,)] * 8

@@ -170,10 +170,10 @@ def test_min_level_leaves_out_coarser_levels(admin2_input, tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         point_levels = conn.execute(
-            f"SELECT DISTINCT adm_lvl FROM '{out / 'points.parquet'}'"
+            f"SELECT DISTINCT level FROM '{out / 'points.parquet'}'"
         ).fetchall()
         line_levels = conn.execute(
-            f"SELECT DISTINCT adm_lvl FROM '{out / 'lines.parquet'}'"
+            f"SELECT DISTINCT level FROM '{out / 'lines.parquet'}'"
         ).fetchall()
     assert point_levels == [(2,)]
     assert line_levels == [(2,)]

@@ -160,7 +160,7 @@ _FILL_OPTIONS = (
     click.option(
         "--depth-column",
         envvar="DEPTH_COLUMN",
-        default="adm_lvl",
+        default="level",
         show_default=True,
         help="Name of the added column holding each row's own admin level. "
         "Needs --fill-schema.",
@@ -711,7 +711,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
 @click.option(
     "--depth-column",
     envvar="DEPTH_COLUMN",
-    default="adm_lvl",
+    default="level",
     show_default=True,
     help="Name of the added column holding each point's admin level.",
 )
@@ -814,7 +814,7 @@ def package_points(  # noqa: PLR0913, PLR0917
 @click.option(
     "--depth-column",
     envvar="DEPTH_COLUMN",
-    default="adm_lvl",
+    default="level",
     show_default=True,
     help="Name of the added column holding the coarsest admin level each "
     "boundary line belongs to.",
@@ -2539,7 +2539,7 @@ def schema_detect(  # noqa: PLR0913, PLR0917
 @click.option(
     "--depth-column",
     envvar="DEPTH_COLUMN",
-    default="adm_lvl",
+    default="level",
     show_default=True,
     help="Name of the added column holding each row's own admin level, "
     "taken before filling.",
@@ -2560,7 +2560,7 @@ def schema_fill(  # noqa: PLR0913, PLR0917
 
     A row for an admin2 unit in an admin4 file gets its admin2 code and
     name copied into the admin3 and admin4 columns. A column for the row's
-    own admin level ("adm_lvl") is added first, so filled rows can be told
+    own admin level ("level") is added first, so filled rows can be told
     apart. A missing value at a row's own level is left empty.
 
     \b

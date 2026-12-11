@@ -87,14 +87,8 @@ with input size times detected-level count, not with each level's own
 shrinking output size: a caller with many detected levels on a large input
 pays for a full-table dissolve pass per level.
 
-**Real-data gotcha: `depth_column`/`--depth-column` collision with an
-existing input column.** The portolan catalog's own global admin files
-(e.g. `global/admin4/admin4.parquet`) already carry their own `adm_lvl`
-column (the source's own real-depth stamp). `package-polygons` itself
-never stamps a new depth column, so it's unaffected; `package-points` and
-`package-lines` both do, and raise `ValueError` if their `depth_column`
-(default `"adm_lvl"`) already exists on the input, rather than silently
-producing a renamed duplicate column the way DuckDB's own `CREATE TABLE AS
-SELECT` does for a repeated column name. Pass a non-colliding
-`--depth-column` (e.g. `pkg_lvl`) when running either tool against a
-portolan file that already has its own `adm_lvl`.
+**Real-data note: an input column named like `depth_column`.** HDX COD-AB
+layers and `schema-fill` output already carry a `level` column.
+`package-polygons` never stamps a depth column and carries the input's
+through; `package-points` replaces it with each point's own level, and
+`package-lines` writes only its own columns, so neither collides.

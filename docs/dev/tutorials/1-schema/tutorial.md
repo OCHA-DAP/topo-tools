@@ -40,7 +40,7 @@ Run `schema-fill` against an already-clipped/stitched layer (an
 
     topo-tools schema-fill admin3_join.parquet
 
-This stamps a new `adm_lvl` column (rename it with `--depth-column`) and
+This stamps a new `level` column (rename it with `--depth-column`) and
 fills every level's name/code columns down to that depth, per row, so a
 genuine `NULL` at a row's own real depth stays `NULL` rather than being
 backfilled from a shallower ancestor.
