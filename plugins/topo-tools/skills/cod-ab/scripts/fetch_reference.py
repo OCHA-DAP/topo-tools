@@ -164,6 +164,8 @@ def main() -> None:
 
         old_dir = args.working_dir / iso3 / new_version / "00a_old"
         log.info("Old -> %s/", old_dir)
+        for layer in layers:
+            (old_dir / f"{layer}.parquet").unlink(missing_ok=True)
         to_parquet(gdb, old_dir, layers=layers)
 
     log.info("ref_version=%s version=%s", ref_version, new_version)
