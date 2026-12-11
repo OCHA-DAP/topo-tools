@@ -26,14 +26,16 @@ def main(  # noqa: PLR0915
     name: str,
     reference: Path | str,
     depth_column: str,
-    code: str | None,
 ) -> None:
     """Build `{name}_03`: each outer row is cut where its reference lines break.
 
     Those pieces and the matched coarsest shared rows gain the reference's columns.
     """
     table_in = f"{name}_02"
-    if code is None:
+    code = conn.execute(
+        "SELECT comment FROM duckdb_tables() WHERE table_name = ?", [table_in]
+    ).fetchall()[0][0]
+    if not code:
         msg = "reference lines need a code column on the input to match sides"
         raise ValueError(msg)
     out_cols = [c for c in _columns(conn, table_in) if c != "geom"]

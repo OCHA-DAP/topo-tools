@@ -221,11 +221,10 @@ def main(  # noqa: PLR0913
     depth_column: str,
     *,
     min_level: int | None = None,
-) -> str | None:
+) -> None:
     """Dissolve at the finest level, then extract and classify its boundary network.
 
     A None `schema` triggers structural auto-detection of each level's columns.
-    Returns the generic name of the outer edges' code column, None without one.
     """
     reserved = {"left_fid", "right_fid", "geom"}
     if depth_column in reserved:
@@ -330,15 +329,18 @@ def main(  # noqa: PLR0913
 
     for table in ["lines", "rows"]:
         conn.execute(f'DROP TABLE IF EXISTS "{name}_02_{table}"')
-    return next(
+    code = next(
         (
             generic
             for generic, by_depth in labels.items()
             if code_columns[0] is not None
             and by_depth.get(outer_depth) == code_columns[0]
         ),
-        None,
+        "",
     )
+    # The outer edges' code column, for a later step run on its own.
+    quoted = code.replace("'", "''")
+    conn.execute(f"COMMENT ON TABLE \"{name}_02\" IS '{quoted}'")
 
 
 def _snap_ends(conn: DuckDBPyConnection, table: str, key: str, tol: float) -> None:

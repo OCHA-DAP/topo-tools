@@ -70,7 +70,6 @@ def package_lines(  # noqa: PLR0913
 
     name = input_basename(input_path).replace(".", "_") + "_package_lines"
     final = f"{name}_03" if reference_lines is not None else f"{name}_02"
-    code: str | None = None
 
     with (
         resolve_tmp_dir(tmp_dir, debug=debug) as tmp_dir_path,
@@ -91,7 +90,7 @@ def package_lines(  # noqa: PLR0913
                     levels = detect_levels(conn, f"{name}_01", schema)
                 else:
                     levels = sorted(detect_levels_with_root(conn, f"{name}_01"))
-                code = boundaries_stage.main(
+                boundaries_stage.main(
                     conn, name, levels, schema, depth_column, min_level=min_level
                 )
             elif s == "reference" and reference_lines is not None:
@@ -100,7 +99,6 @@ def package_lines(  # noqa: PLR0913
                     name,
                     resolve_input_path(reference_lines),
                     depth_column,
-                    code,
                 )
             elif s == "outputs":
                 outputs.main(conn, name, final, output_path, debug=debug)

@@ -1111,3 +1111,29 @@ def test_reference_stub_shorter_than_a_vertex_gap_is_dropped(tmp_path, caplog):
         """).fetchall()
     assert sen == [(1, "POINT (40 10)")]
     assert "moved 1 reference line break" in caplog.text
+
+
+def test_reference_step_runs_on_its_own(tmp_path):
+    """Running the steps one at a time gives the same lines as one call."""
+    whole = _run_with_reference(tmp_path, _reference_rows())
+    stepped = tmp_path / "stepped.parquet"
+    for step in ("inputs", "boundaries", "reference", "outputs"):
+        package_lines(
+            tmp_path / "in.parquet",
+            stepped,
+            name_field="adm{n}_name",
+            code_field="adm{n}_pcode",
+            reference_lines=tmp_path / "ref.parquet",
+            tmp_dir=tmp_path / "work",
+            step=step,
+        )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        got = [
+            conn.execute(f"""
+                SELECT * EXCLUDE (geometry), ST_AsText(geometry) FROM '{p}'
+                ORDER BY ALL
+            """).fetchall()
+            for p in (whole, stepped)
+        ]
+    assert got[0] == got[1]
