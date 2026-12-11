@@ -66,7 +66,8 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      previous release from the `.gdb` of HDX's `cod-ab-{iso3}` dataset to
      `02_working/_split/{iso3}/00a_old/` (one `{iso3}_admin{n}.parquet`
      per level, admin0 included, with any disputed areas as their own
-     features) and prints `ref_version`/`version`
+     features, plus `{iso3}_adminlines.parquet` when the release has one)
+     and prints `ref_version`/`version`
      (`ref_version=none version=v01` when there's none,
      `ref_version=unknown` when the release has no single version: ask the
      user for it). Then write `02_working/_split/{iso3}/metadata.json`
@@ -346,6 +347,13 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    admin columns, then run `schema-join` with the name-cleaned file as the
    join layer. Package that file as `{iso3}_admin{n}` (polygons, points
    and lines), and package the edge-matched file with the `_em` suffix.
+
+   When `00a_old/{iso3}_adminlines.parquet` exists, pass it to every
+   `package` call with `--reference-lines`, so the admin0 lines carry their
+   neighbour and `line_type`. `package` stops with an error when those
+   lines no longer cover the new outline (the boundary changed since the
+   previous release). Show the user the uncovered length it reports and ask
+   whether to package without `--reference-lines`.
 
    `package` writes `{stem}_{stage}_issues.parquet` reports and
    `{stem}_validate_summary.csv` into `06_packaging/` and stops on any
