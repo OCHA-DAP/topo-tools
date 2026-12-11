@@ -966,3 +966,329 @@ def test_orient_left_turns_a_ring_shorter_than_the_tangent_step():
         _orient_left(conn, "r", "runs")
         second = conn.execute("SELECT ST_AsText(ST_PointN(geom, 2)) FROM r").fetchall()
     assert second == [("POINT (100.0000002 0)",)]
+
+
+def _reference_rows() -> list[dict]:
+    """Level-0 lines around SEN and GMB, the shared border drawn in both directions."""
+
+    def row(a, b, code, wkt):
+        return {
+            "a_pcode": a,
+            "a_name": f"n{a}",
+            "b_pcode": b,
+            "b_name": f"n{b}",
+            "line_code": code,
+            "level": 0,
+            "wkt": wkt,
+        }
+
+    return [
+        row("SEN", "MLI", 1, "LINESTRING(40 0,0 0,0 10,40 10)"),
+        row("OCN", "GMB", 4, "LINESTRING(40 0,80 0,80 10,40 10)"),
+        row("GMB", "SEN", 3, "LINESTRING(40 10,40 0)"),
+        row("SEN", "GMB", 3, "LINESTRING(40 0,40 10)"),
+    ]
+
+
+def _run_with_reference(tmp_path, reference: list[dict]) -> Path:
+    input_path = tmp_path / "in.parquet"
+    _write_synthetic(input_path, _country_rows(["SEN", "GMB"]))
+    reference_path = tmp_path / "ref.parquet"
+    _write_synthetic(reference_path, reference)
+    output_path = tmp_path / "lines.parquet"
+    package_lines(
+        input_path,
+        output_path,
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+        reference_lines=reference_path,
+        overwrite=True,
+    )
+    return output_path
+
+
+def test_reference_lines_label_outer_and_shared_level_zero_rows(tmp_path):
+    """Outer rows take the reference's lines and neighbours, the shared one its type."""
+    output_path = _run_with_reference(tmp_path, _reference_rows())
+    plain_path = tmp_path / "plain.parquet"
+    package_lines(
+        tmp_path / "in.parquet",
+        plain_path,
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        top = conn.execute(f"""
+            SELECT level, a_pcode, b_pcode, b_name, line_code,
+                   ST_AsText(ST_StartPoint(geometry))
+            FROM '{output_path}' WHERE level <= 0 ORDER BY ALL
+        """).fetchall()
+        deeper = [
+            conn.execute(f"""
+                SELECT * EXCLUDE (geometry), ST_AsText(geometry) FROM '{p}'
+                WHERE level > 0 ORDER BY ALL
+            """).fetchall()
+            for p in (output_path, plain_path)
+        ]
+        same_outline = conn.execute(f"""
+            SELECT ST_Equals(
+                (SELECT ST_Union_Agg(geometry) FROM '{output_path}' WHERE level < 0),
+                (SELECT ST_Union_Agg(geometry) FROM '{plain_path}' WHERE level < 0)
+            )
+        """).fetchall()[0][0]
+    assert top == [
+        (-1, "GMB", "OCN", "nOCN", 4, "POINT (40 0)"),
+        (-1, "SEN", "MLI", "nMLI", 1, "POINT (40 10)"),
+        (0, "GMB", "SEN", "nSEN", 3, "POINT (40 10)"),
+    ]
+    assert same_outline
+    assert [(*r[:-2], r[-1]) for r in deeper[0]] == deeper[1]
+    assert {r[-2] for r in deeper[0]} == {None}
+
+
+def test_reference_lines_leaving_an_outer_row_uncovered_raises(tmp_path):
+    with pytest.raises(ValueError, match="1 outer line"):
+        _run_with_reference(tmp_path, _reference_rows()[:1])
+    assert not (tmp_path / "lines.parquet").exists()
+
+
+def test_reference_lines_missing_a_side_column_raises(tmp_path):
+    rows = [{k: v for k, v in r.items() if k != "b_name"} for r in _reference_rows()]
+    with pytest.raises(ValueError, match="b_name"):
+        _run_with_reference(tmp_path, rows)
+
+
+def test_reference_lines_cut_a_closed_outline_across_its_start(tmp_path):
+    """Two reference lines split one country's ring, one crossing the ring's start."""
+    input_path = tmp_path / "in.parquet"
+    _write_synthetic(input_path, _country_rows(["SEN"]))
+    reference_path = tmp_path / "ref.parquet"
+    _write_synthetic(
+        reference_path,
+        [
+            {
+                "a_pcode": "SEN",
+                "a_name": "nSEN",
+                "b_pcode": b,
+                "b_name": f"n{b}",
+                "line_code": code,
+                "wkt": wkt,
+            }
+            for b, code, wkt in [
+                ("MLI", 1, "LINESTRING(20 0,40 0,40 10,20 10)"),
+                ("OCN", 4, "LINESTRING(20 10,0 10,0 0,20 0)"),
+            ]
+        ],
+    )
+    output_path = tmp_path / "lines.parquet"
+    package_lines(input_path, output_path, reference_lines=reference_path)
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        outline = conn.execute(f"""
+            SELECT b_pcode, line_code, ST_Length(geometry),
+                   ST_AsText(ST_StartPoint(geometry)), ST_AsText(ST_EndPoint(geometry))
+            FROM '{output_path}' WHERE level = 0 AND b_pcode IN ('MLI', 'OCN')
+            ORDER BY 1
+        """).fetchall()
+    assert outline == [
+        ("MLI", 1, 50.0, "POINT (20 0)", "POINT (20 10)"),
+        ("OCN", 4, 50.0, "POINT (20 10)", "POINT (20 0)"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stub", "main"),
+    [
+        ("LINESTRING(40 10,39.7 10)", "LINESTRING(39.7 10,0 10,0 0,40 0)"),
+        ("LINESTRING(39.7 0,40 0)", "LINESTRING(40 10,0 10,0 0,39.7 0)"),
+    ],
+    ids=["at-start", "at-end"],
+)
+def test_reference_stub_shorter_than_a_vertex_gap_is_dropped(
+    tmp_path, caplog, stub, main
+):
+    """A break snaps to the nearest outline vertex; a piece left with no length goes."""
+    rows = _reference_rows()
+    stub_row = rows[0] | {"line_code": 3, "wkt": stub}
+    rows[0] |= {"wkt": main}
+    output_path = _run_with_reference(tmp_path, [stub_row, *rows])
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        sen = conn.execute(f"""
+            SELECT line_code, ST_AsText(ST_StartPoint(geometry)),
+                   ST_AsText(ST_EndPoint(geometry))
+            FROM '{output_path}' WHERE level < 0 AND a_pcode = 'SEN'
+        """).fetchall()
+    assert sen == [(1, "POINT (40 10)", "POINT (40 0)")]
+    assert "moved 1 reference line break" in caplog.text
+
+
+def test_reference_step_runs_on_its_own(tmp_path):
+    """Running the steps one at a time gives the same lines as one call."""
+    whole = _run_with_reference(tmp_path, _reference_rows())
+    stepped = tmp_path / "stepped.parquet"
+    for step in ("inputs", "boundaries", "reference", "outputs"):
+        package_lines(
+            tmp_path / "in.parquet",
+            stepped,
+            name_field="adm{n}_name",
+            code_field="adm{n}_pcode",
+            reference_lines=tmp_path / "ref.parquet",
+            tmp_dir=tmp_path / "work",
+            step=step,
+        )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        got = [
+            conn.execute(f"""
+                SELECT * EXCLUDE (geometry), ST_AsText(geometry) FROM '{p}'
+                ORDER BY ALL
+            """).fetchall()
+            for p in (whole, stepped)
+        ]
+    assert got[0] == got[1]
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        (
+            [
+                ("MLI", "LINESTRING(20 0,40 0,40 10,0 10,0 0,19.9 0)"),
+                ("OCN", "LINESTRING(19.9 0,20 0)"),
+            ],
+            [("MLI", 100.0)],
+        ),
+        (
+            [
+                ("OCN", "LINESTRING(9.9 0,10 0)"),
+                ("MLI", "LINESTRING(10 0,30 0)"),
+                ("GIN", "LINESTRING(30 0,40 0,40 10,0 10,0 0,9.9 0)"),
+            ],
+            [("GIN", 80.0), ("MLI", 20.0)],
+        ),
+        (
+            [
+                ("MLI", "LINESTRING(10 0,20.01 0,19.99 0,30 0)"),
+                ("GIN", "LINESTRING(30 0,40 0,40 10,0 10,0 0,10 0)"),
+            ],
+            [("GIN", 80.0), ("MLI", 20.0)],
+        ),
+    ],
+    ids=["breaks-on-one-vertex", "stub-at-ring-start", "backtrack-at-midpoint"],
+)
+def test_reference_ring_cuts_keep_the_whole_ring(tmp_path, case, expected):
+    """Each ring keeps every vertex, split among the pieces that span it."""
+    input_path = tmp_path / "in.parquet"
+    _write_synthetic(input_path, _country_rows(["SEN"]))
+    reference_path = tmp_path / "ref.parquet"
+    _write_synthetic(
+        reference_path,
+        [
+            {
+                "a_pcode": "SEN",
+                "a_name": "nSEN",
+                "b_pcode": b,
+                "b_name": f"n{b}",
+                "wkt": wkt,
+            }
+            for b, wkt in case
+        ],
+    )
+    plain_path = tmp_path / "plain.parquet"
+    package_lines(input_path, plain_path)
+    output_path = tmp_path / "lines.parquet"
+    package_lines(input_path, output_path, reference_lines=reference_path)
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        outline = conn.execute(f"""
+            SELECT b_pcode, ST_Length(geometry) FROM '{output_path}'
+            WHERE level = 0 AND b_pcode NOT LIKE 'SEN%' ORDER BY 1
+        """).fetchall()
+        same = conn.execute(f"""
+            SELECT ST_Equals(
+                (SELECT ST_Union_Agg(geometry) FROM '{output_path}'),
+                (SELECT ST_Union_Agg(geometry) FROM '{plain_path}')
+            )
+        """).fetchall()[0][0]
+    assert outline == expected
+    assert same
+
+
+def test_reference_columns_named_like_internal_ones_pass_through(tmp_path):
+    rows = [r | {"tid": 7, "n": r["line_code"]} for r in _reference_rows()]
+    output_path = _run_with_reference(tmp_path, rows)
+    with duckdb.connect() as conn:
+        got = conn.execute(f"""
+            SELECT DISTINCT a_pcode, line_code, tid, n FROM '{output_path}'
+            WHERE level <= 0 ORDER BY ALL
+        """).fetchall()
+    assert got == [("GMB", 3, 7, 3), ("GMB", 4, 7, 4), ("SEN", 1, 7, 1)]
+
+
+def _single_unit_with_reference(tmp_path, unit_wkt, reference_wkts):
+    input_path = tmp_path / "in.parquet"
+    _write_synthetic(
+        input_path, [{"adm0_pcode": "SEN", "adm0_name": "nSEN", "wkt": unit_wkt}]
+    )
+    reference_path = tmp_path / "ref.parquet"
+    _write_synthetic(
+        reference_path,
+        [
+            {
+                "a_pcode": "SEN",
+                "a_name": "nSEN",
+                "b_pcode": b,
+                "b_name": f"n{b}",
+                "wkt": wkt,
+            }
+            for b, wkt in reference_wkts
+        ],
+    )
+    output_path = tmp_path / "lines.parquet"
+    package_lines(
+        input_path,
+        output_path,
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+        reference_lines=reference_path,
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        return conn.execute(f"""
+            SELECT b_pcode, ST_NPoints(geometry), ST_Length(geometry)
+            FROM '{output_path}' ORDER BY 1
+        """).fetchall()
+
+
+@pytest.mark.parametrize("points", [2697, 2698, 2699])
+def test_reference_long_ring_split_into_runs(tmp_path, points):
+    """A ring whose last vertex would start a new vertex run comes out whole."""
+    bottom = [(i * 0.0001, -(i % 2) * 0.00001) for i in range(points - 4)]
+    x = bottom[-1][0]
+    ring = [*bottom, (x, 0.001), (x / 2, 0.0011), (0.0, 0.001), bottom[0]]
+    wkt = ",".join(f"{a} {b}" for a, b in ring)
+    got = _single_unit_with_reference(
+        tmp_path, f"POLYGON(({wkt}))", [("MLI", f"LINESTRING({wkt})")]
+    )
+    package_lines(tmp_path / "in.parquet", tmp_path / "plain.parquet")
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        plain = conn.execute(f"""
+            SELECT ST_NPoints(geometry) FROM '{tmp_path / "plain.parquet"}'
+        """).fetchall()
+    assert [(b, n) for b, n, _ in got] == [("MLI", plain[0][0])]
+
+
+def test_reference_part_offset_from_a_straight_row_matches(tmp_path):
+    """A part within the tolerance of an axis-aligned row is still its candidate."""
+    got = _single_unit_with_reference(
+        tmp_path,
+        "POLYGON((0 0,10 0,10 10,0 10,0 0))",
+        [
+            ("MLI", "LINESTRING(0 1e-9,10 1e-9)"),
+            ("GIN", "LINESTRING(10 0,10 10,0 10,0 0)"),
+        ],
+    )
+    assert [(b, length) for b, _, length in got] == [("GIN", 30.0), ("MLI", 10.0)]

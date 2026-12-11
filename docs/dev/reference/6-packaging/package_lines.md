@@ -71,6 +71,32 @@ sidebar:
   one of its own fixed output column names (`left_fid`, `right_fid`,
   `geom`).
 
+## Reference lines
+
+- With `reference_lines`, `package-lines` MUST read that line layer,
+  raising `ValueError` that lists any `a_*`/`b_*` column it lacks for a
+  `b_*` column of the output.
+- A reference line matches an output row when its whole length lies within
+  `2 * SNAP_TOLERANCE` of the row and its sides match. For an exterior
+  row, either side's code must equal the row's `a_*` code. For a shared
+  row at the coarsest shared depth, the line must have the same two codes,
+  in either order. Other reference lines MUST be ignored, and a line drawn
+  twice MUST count once.
+- `package-lines` MUST raise `ValueError`, writing nothing, when the
+  matching lines leave part of an exterior row uncovered, giving the row
+  count and the uncovered metres.
+- Each exterior row MUST be cut where one matching line ends and the next
+  begins, at the nearer of the row's own two vertices on either side of
+  that break, logging a warning with the distance when a break moves more
+  than `2 * SNAP_TOLERANCE`. A piece left with no length MUST be dropped. Every piece keeps the row's
+  own vertices, `a_*` and depth, and takes `b_*` from its reference line's
+  side whose code isn't the row's.
+- Every reference column the output lacks, other than `fid` and the depth
+  column (e.g. `line_code`, `line_type`), MUST be added to the output. Cut
+  pieces take it from their own line, and shared rows at the coarsest
+  shared depth take it from their longest matching line. Every other row
+  gets NULL.
+
 ## Outputs
 
 - `package-lines` performs no topology hard gate; it is a derived
@@ -85,7 +111,7 @@ sidebar:
 - The output path MUST default to the input path with a `_lines` suffix.
 - `package-lines` MUST raise `FileExistsError` if the output path already
   exists and overwriting wasn't requested.
-- `step`, if given, MUST be one of `inputs`, `boundaries`, `outputs`; any
+- `step`, if given, MUST be one of `inputs`, `boundaries`, `reference`, `outputs`; any
   other value MUST raise `ValueError`.
 - `name_field`/`code_field` MUST be given together, or both omitted; when
   both are omitted, `package-lines` MUST fall back to full structural
@@ -108,3 +134,10 @@ from every detected level, deduplicated so no segment repeats:
 international boundary (level 0) differently from a sub-national one:
 
     topo-tools package-lines adm3.geojson --depth-column boundary_level
+
+### Example 3: line types from a reference
+
+Cuts the outline where an `adminlines` layer's line types change, adding
+each piece's neighbour in the `b_*` columns and `line_code`/`line_type`:
+
+    topo-tools package-lines adm2.geojson --reference-lines adminlines.parquet

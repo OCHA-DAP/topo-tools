@@ -329,6 +329,18 @@ def main(  # noqa: PLR0913
 
     for table in ["lines", "rows"]:
         conn.execute(f'DROP TABLE IF EXISTS "{name}_02_{table}"')
+    code = next(
+        (
+            generic
+            for generic, by_depth in labels.items()
+            if code_columns[0] is not None
+            and by_depth.get(outer_depth) == code_columns[0]
+        ),
+        "",
+    )
+    # The outer edges' code column, for a later step run on its own.
+    quoted = code.replace("'", "''")
+    conn.execute(f"COMMENT ON TABLE \"{name}_02\" IS '{quoted}'")
 
 
 def _snap_ends(conn: DuckDBPyConnection, table: str, key: str, tol: float) -> None:

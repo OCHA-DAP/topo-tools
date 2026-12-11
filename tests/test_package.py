@@ -199,6 +199,42 @@ def test_depth_column_names_every_output(admin2_input, tmp_path):
             assert "level" not in columns, f
 
 
+def test_reference_lines_reach_the_lines_output(admin2_input, tmp_path):
+    reference = tmp_path / "reference.parquet"
+    _write_synthetic(
+        reference,
+        [
+            {
+                "a_pcode": "P1",
+                "b_pcode": "X",
+                "line_code": 1,
+                "wkt": "LINESTRING(0 10, 0 0, 20 0, 20 10, 10 10)",
+            },
+            {
+                "a_pcode": "Y",
+                "b_pcode": "P2",
+                "line_code": 4,
+                "wkt": "LINESTRING(10 10, 10 20, 0 20, 0 10)",
+            },
+        ],
+    )
+    out = tmp_path / "out"
+    package(
+        admin2_input,
+        str(out / "{x}.parquet"),
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+        reference_lines=reference,
+        block=False,
+    )
+    with duckdb.connect() as conn:
+        outer = conn.execute(f"""
+            SELECT DISTINCT a_pcode, b_pcode, line_code
+            FROM '{out / "lines.parquet"}' WHERE level = 0 ORDER BY ALL
+        """).fetchall()
+    assert outer == [("P1", "X", 1), ("P2", "Y", 4)]
+
+
 def test_cli_default_naming(admin2_input):
     result = CliRunner().invoke(
         cli,

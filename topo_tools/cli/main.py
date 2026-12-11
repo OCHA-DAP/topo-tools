@@ -830,6 +830,15 @@ def package_points(  # noqa: PLR0913, PLR0917
     "boundary line belongs to.",
 )
 @click.option(
+    "--reference-lines",
+    envvar="REFERENCE_LINES",
+    default=None,
+    help="Line layer, such as an HDX adminlines layer, that splits the outline "
+    "where its lines break. Each piece gets its neighbour in the b_ columns, and "
+    "the outline and coarsest shared lines get the layer's other columns, such "
+    "as line_type.",
+)
+@click.option(
     "--overwrite",
     envvar="OVERWRITE",
     type=bool,
@@ -862,7 +871,7 @@ def package_points(  # noqa: PLR0913, PLR0917
 @click.option(
     "--step",
     envvar="STEP",
-    type=click.Choice(["inputs", "boundaries", "outputs"]),
+    type=click.Choice(["inputs", "boundaries", "reference", "outputs"]),
     default=None,
     help="Run only this step of the tool, for debugging.",
 )
@@ -872,6 +881,7 @@ def package_lines(  # noqa: PLR0913, PLR0917
     name_field: str | None,
     code_field: str | None,
     depth_column: str,
+    reference_lines: str | None,
     overwrite: bool,  # noqa: FBT001
     threads: int | None,
     debug: bool,  # noqa: FBT001
@@ -896,6 +906,7 @@ def package_lines(  # noqa: PLR0913, PLR0917
             name_field,
             code_field,
             depth_column=depth_column,
+            reference_lines=reference_lines,
             threads=threads,
             tmp_dir=tmp_dir,
             overwrite=overwrite,
@@ -959,6 +970,15 @@ def package_lines(  # noqa: PLR0913, PLR0917
     help="Name of the level column in the polygons, points and lines.",
 )
 @click.option(
+    "--reference-lines",
+    envvar="REFERENCE_LINES",
+    default=None,
+    help="Line layer, such as an HDX adminlines layer, that splits the outline "
+    "where its lines break. Each piece gets its neighbour in the b_ columns, and "
+    "the outline and coarsest shared lines get the layer's other columns, such "
+    "as line_type.",
+)
+@click.option(
     "--min-level",
     envvar="MIN_LEVEL",
     type=int,
@@ -1020,6 +1040,7 @@ def package(  # noqa: PLR0913, PLR0917
     output_columns: tuple[str, ...],
     aggregations: tuple[str, ...],
     depth_column: str,
+    reference_lines: str | None,
     min_level: int | None,
     no_clean: bool,  # noqa: FBT001
     no_block: bool,  # noqa: FBT001
@@ -1063,6 +1084,7 @@ def package(  # noqa: PLR0913, PLR0917
             output_columns=_parse_pairs(output_columns, "--output-column", "from=to"),
             aggregations=_parse_pairs(aggregations, "--aggregation", "column=function"),
             depth_column=depth_column,
+            reference_lines=reference_lines,
             min_level=min_level,
             clean=not no_clean,
             block=not no_block,

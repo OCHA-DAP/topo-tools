@@ -16,18 +16,20 @@ from topo_tools.core.io import (
 )
 from topo_tools.core.package_lines import _01_inputs as inputs
 from topo_tools.core.package_lines import _02_boundaries as boundaries_stage
-from topo_tools.core.package_lines import _03_outputs as outputs
+from topo_tools.core.package_lines import _03_reference as reference_stage
+from topo_tools.core.package_lines import _04_outputs as outputs
 from topo_tools.core.schema_map._level_columns import detect_levels_with_root
 from topo_tools.core.schema_map._levels import detect_levels
 from topo_tools.core.schema_map._target_schema import resolve_explicit_target_schema
 
 logger = getLogger(__name__)
 
-_STEP_ORDER = ["inputs", "boundaries", "outputs"]
+_STEP_ORDER = ["inputs", "boundaries", "reference", "outputs"]
 
 _STEP_TABLES = {
     "inputs": ["{n}_01"],
     "boundaries": ["{n}_02"],
+    "reference": ["{n}_03"],
     "outputs": [],
 }
 
@@ -39,6 +41,7 @@ def package_lines(  # noqa: PLR0913
     code_field: str | None = None,
     *,
     depth_column: str = "level",
+    reference_lines: str | Path | None = None,
     min_level: int | None = None,
     threads: int | None = None,
     tmp_dir: str | Path | None = None,
@@ -49,7 +52,8 @@ def package_lines(  # noqa: PLR0913
 ) -> None:
     """Deduplicated shared+exterior boundary lines, classified by admin level.
 
-    With no name_field/code_field, levels are auto-detected.
+    With no name_field/code_field, levels are auto-detected. reference_lines
+    cuts the outline where that layer's lines break and adds their columns.
     """
     if step is not None and step not in _STEP_ORDER:
         msg = f"step must be one of {_STEP_ORDER}, got {step!r}"
@@ -65,6 +69,7 @@ def package_lines(  # noqa: PLR0913
     schema = resolve_explicit_target_schema(name_field, code_field)
 
     name = input_basename(input_path).replace(".", "_") + "_package_lines"
+    final = f"{name}_03" if reference_lines is not None else f"{name}_02"
 
     with (
         resolve_tmp_dir(tmp_dir, debug=debug) as tmp_dir_path,
@@ -88,8 +93,15 @@ def package_lines(  # noqa: PLR0913
                 boundaries_stage.main(
                     conn, name, levels, schema, depth_column, min_level=min_level
                 )
+            elif s == "reference" and reference_lines is not None:
+                reference_stage.main(
+                    conn,
+                    name,
+                    resolve_input_path(reference_lines),
+                    depth_column,
+                )
             elif s == "outputs":
-                outputs.main(conn, name, output_path, debug=debug)
+                outputs.main(conn, name, final, output_path, debug=debug)
         maybe_export_debug_tables(
             conn, tmp_dir_path, name, step, _STEP_TABLES, debug=debug
         )

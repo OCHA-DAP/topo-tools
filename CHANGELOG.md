@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `package-lines` and `package` take `--reference-lines`, a line layer such
+  as an HDX COD-AB `adminlines` layer. The outline is cut where the
+  reference's lines break and gains each line's neighbour in the `b_*`
+  columns, and the reference's other columns, such as `line_code` and
+  `line_type`, fill the outline and the coarsest shared lines.
+
 ### Changed
 
 - `schema-fill`, `edge-match`, `edge-mosaic`, `package-points`, `package-lines`
