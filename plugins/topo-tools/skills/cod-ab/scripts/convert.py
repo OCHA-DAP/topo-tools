@@ -168,8 +168,12 @@ def to_parquet(src: Path, dst_dir: Path, encoding: str | None = None) -> None:
         if dst.exists():
             sys.exit(f"Refusing to overwrite {dst}")
         if is_gdb:
+            info = pyogrio.read_info(str(src), layer=layer)
+            if info["geometry_type"] is None:
+                log.info("%s: skipped, no geometry column", layer)
+                continue
             # ST_Read_Meta lists no layers in an Esri GDB; DuckDB rejects WKT1 here.
-            crs = pyogrio.read_info(str(src), layer=layer)["crs"]
+            crs = info["crs"]
             if crs and crs.lstrip().startswith(("PROJCS", "GEOGCS", "COMPD_CS")):
                 log.warning("%s: CRS has no authority code, written without one", layer)
                 crs = None
