@@ -170,7 +170,7 @@ def main(  # noqa: PLR0913
             # A unit filled down from a coarser level is labelled there only.
             source = f"{name}_02_src{n}"
             conn.execute(f"""--sql
-                CREATE OR REPLACE TABLE "{source}" AS
+                CREATE OR REPLACE VIEW "{source}" AS
                 SELECT * FROM "{table_in}" WHERE fid IN (
                     SELECT fid FROM "{depths}" WHERE depth IS NULL OR depth >= {n}
                 )
@@ -189,7 +189,7 @@ def main(  # noqa: PLR0913
         )
         _check_row_count(conn, dissolved, source, group_by)
         if source != table_in:
-            conn.execute(f'DROP TABLE IF EXISTS "{source}"')
+            conn.execute(f'DROP VIEW IF EXISTS "{source}"')
 
         dissolved_columns = {
             r[0] for r in conn.execute(f'DESCRIBE "{dissolved}"').fetchall()

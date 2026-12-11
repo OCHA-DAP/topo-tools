@@ -201,6 +201,10 @@ def package_polygons(  # noqa: PLR0913
                         "replacing input column %r with each unit's own depth",
                         depth_column,
                     )
+                    conn.execute(f"""--sql
+                        ALTER TABLE "{name}_01" ALTER "{depth_column}"
+                        TYPE INTEGER USING TRY_CAST("{depth_column}" AS INTEGER)
+                    """)
                 # A coarser unit's own depth is its rows' shallowest.
                 depth_agg = {depth_column: "min"} | (aggregations or {})
                 dissolve_stage.main(conn, name, levels, schema, aggregations=depth_agg)
