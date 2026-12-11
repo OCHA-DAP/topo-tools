@@ -118,6 +118,9 @@ parent codes:
   numbered in the order of `core.code.cascade_sort_keys()` over NEW's own
   level column, name column and its numbered siblings, as `code-create`
   sorts them (see `docs/adr/0161`).
+- A new unit whose NEW code equals its NEW parent's code (a level filled
+  down, as `schema-fill` writes) MUST take its parent's new code instead
+  of a number (`XJK.005` at admin1 and admin2).
 - Without a delimiter, when the next number above the parent's highest
   code doesn't fit the level's width, new codes MUST continue above its
   highest code below the top 10% of the range (`90` at width 2, `900` at

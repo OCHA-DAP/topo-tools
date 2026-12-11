@@ -69,6 +69,17 @@ def _fetch_dict(
     return dict(rows)
 
 
+def _parent_codes(
+    conn: DuckDBPyConnection, table: str, side: SideLevels, prev_level: int | None
+) -> dict:
+    """Each unit's parent code, or {} when dissolve dropped the parent column."""
+    # Dissolve drops the parent column when one code sits under several parents.
+    columns = {r[0] for r in conn.execute(f'DESCRIBE "{table}"').fetchall()}
+    if prev_level is None or side.columns[prev_level] not in columns:
+        return {}
+    return _fetch_dict(conn, table, "fid", side.columns[prev_level])
+
+
 def _reduce_match_methods(
     pairs: list[tuple[int, int]], lookup: dict[tuple[int, int], str]
 ) -> str | None:
@@ -187,15 +198,9 @@ def main(  # noqa: C901, PLR0913, PLR0915
     level_new_codes: dict[int, str] = {}
 
     old_codes = {c for c in old_code_by_fid.values() if c is not None}
-    dsl_a_columns = {
-        r[0] for r in conn.execute(f'DESCRIBE "{name}_dsl_{n}_a"').fetchall()
-    }
-    # Dissolve drops the parent column when one code sits under several parents.
-    old_parent_by_fid = (
-        _fetch_dict(conn, f"{name}_dsl_{n}_a", "fid", side_a.columns[prev_level])
-        if prev_level is not None and side_a.columns[prev_level] in dsl_a_columns
-        else {}
-    )
+    old_parent_by_fid = _parent_codes(conn, f"{name}_dsl_{n}_a", side_a, prev_level)
+    new_parent_by_fid = _parent_codes(conn, f"{name}_dsl_{n}_b", side_b, prev_level)
+    new_own_by_fid = _fetch_dict(conn, f"{name}_dsl_{n}_b", "fid", side_b.columns[n])
 
     def retained_code(a_fid: int, b_fid: int) -> str:
         old_code, parent = old_code_by_fid[a_fid], new_parent_code(b_fid)
@@ -360,6 +365,16 @@ def main(  # noqa: C901, PLR0913, PLR0915
         msg = f"unexpected relationship_class {rel!r}"
         raise ValueError(msg)
 
+    # A filled-down NEW unit repeats its parent's code instead of numbering a child.
+    repeated = {
+        k: p
+        for k, p in new_batch
+        if (b := new_batch_meta[k]["b_fid"]) in new_parent_by_fid
+        and new_own_by_fid.get(b) == new_parent_by_fid[b]
+    }
+    new_batch = [(k, p) for k, p in new_batch if k not in repeated]
+
+    assigned: dict[str, str] = dict(repeated)
     if new_batch:
         staging = f"{name}_assign_{n}_new"
         conn.execute(f"""--sql
@@ -384,30 +399,30 @@ def main(  # noqa: C901, PLR0913, PLR0915
             existing_codes=retained_codes
             + [c for c in old_code_by_fid.values() if c is not None],
         )
-        assigned = dict(
+        assigned.update(
             conn.execute(f'SELECT fid_key, code_val FROM "{staging}"').fetchall()
         )
         conn.execute(f'DROP TABLE IF EXISTS "{staging}"')
 
-        for fid_key, new_code in assigned.items():
-            meta = new_batch_meta[fid_key]
-            level_new_codes[meta["b_fid"]] = new_code
-            changelog.append(
-                ChangeRow(
-                    level=n,
-                    old_code=meta["old_code"],
-                    old_name=meta["old_name"],
-                    new_code=new_code,
-                    new_name=new_name_by_fid.get(meta["b_fid"]),
-                    relationship_class=meta["class"],
-                    cluster_id=meta["cluster_id"],
-                    match_method=meta["match_method"],
-                    similarity=meta.get("similarity"),
-                    code_outcome="new",
-                    reason=meta.get("reason") or _REASONS[(meta["class"], "new")],
-                    predecessor_code=meta["predecessor"],
-                    b_fid=meta["b_fid"],
-                )
+    for fid_key, new_code in assigned.items():
+        meta = new_batch_meta[fid_key]
+        level_new_codes[meta["b_fid"]] = new_code
+        changelog.append(
+            ChangeRow(
+                level=n,
+                old_code=meta["old_code"],
+                old_name=meta["old_name"],
+                new_code=new_code,
+                new_name=new_name_by_fid.get(meta["b_fid"]),
+                relationship_class=meta["class"],
+                cluster_id=meta["cluster_id"],
+                match_method=meta["match_method"],
+                similarity=meta.get("similarity"),
+                code_outcome="new",
+                reason=meta.get("reason") or _REASONS[(meta["class"], "new")],
+                predecessor_code=meta["predecessor"],
+                b_fid=meta["b_fid"],
             )
+        )
 
     new_code_by_fid[n] = level_new_codes

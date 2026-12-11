@@ -613,6 +613,52 @@ def test_undivided_unit_keeps_its_parents_code(tmp_path):
     ]
 
 
+def test_filled_down_new_units_repeat_their_parents_code(tmp_path):
+    """New units filled down from their parent repeat its new code."""
+
+    def rect(x0, x1):
+        return f"POLYGON(({x0} 1, {x1} 1, {x1} 2, {x0} 2, {x0} 1))"
+
+    def row(a1, n1, a2, n2, wkt):
+        return {
+            "adm1_code": a1,
+            "adm1_name": n1,
+            "adm2_code": a2,
+            "adm2_name": n2,
+            "wkt": wkt,
+        }
+
+    kept = [
+        row("XX.001", "Glacier", "XX.001", "Glacier", _square(0, 0)),
+        row("XX.002", "West", "XX.002.001", "A", _square(1, 0)),
+        row("XX.002", "West", "XX.002.002", "B", _square(2, 0)),
+    ]
+    old_path, new_path = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    _write_synthetic(
+        old_path, [*kept, row("XX.004", "East", "XX.004", "East", rect(0, 3))]
+    )
+    _write_synthetic(
+        new_path,
+        [
+            *kept,
+            row("JK", "Jammu", "JK", "Jammu", rect(0, 1.5)),
+            row("LA", "Ladakh", "LA", "Ladakh", rect(1.5, 3)),
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path, new_path, output_path, tmp_path / "changelog.csv", **_TEMPLATES_AB
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [
+        ("XX.001", "XX.001"),
+        ("XX.002", "XX.002.001"),
+        ("XX.002", "XX.002.002"),
+        ("XX.005", "XX.005"),
+        ("XX.006", "XX.006"),
+    ]
+
+
 def test_code_under_two_parents_is_retained(tmp_path):
     """An OLD code repeated under two parents keeps its code."""
     rows = [
