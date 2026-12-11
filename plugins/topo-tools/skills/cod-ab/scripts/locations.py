@@ -415,6 +415,32 @@ def _kept_columns(
     return items
 
 
+def _merge_detached(con: duckdb.DuckDBPyConnection) -> None:
+    """Merge kept parts detached from their admin1 into the longest-border kept unit."""
+    con.execute("""
+        CREATE TABLE parts AS
+        SELECT _adm1, geom, ST_Area(geom) = max(ST_Area(geom))
+            OVER (PARTITION BY _adm1) AS main
+        FROM (SELECT _adm1, UNNEST(ST_Dump(ST_Union_Agg(geometry))).geom AS geom
+              FROM kept GROUP BY _adm1);
+        CREATE TABLE moves AS
+        SELECT p.geom, arg_max(k._rid, ST_Length(ST_Intersection(
+                ST_Boundary(p.geom), ST_Buffer(k.geometry, 1e-7)))) AS target
+        FROM parts p JOIN kept k ON ST_Intersects(ST_Buffer(p.geom, 1e-7), k.geometry)
+        WHERE NOT p.main AND k._adm1 <> p._adm1
+        GROUP BY p.geom;
+        UPDATE kept SET geometry = ST_Difference(geometry, (
+            SELECT ST_Union_Agg(geom) FROM moves))
+        WHERE ST_Intersects(geometry, (SELECT ST_Union_Agg(geom) FROM moves));
+        UPDATE kept SET geometry = ST_Union(geometry, m.geom)
+        FROM (SELECT target, ST_Union_Agg(geom) AS geom FROM moves GROUP BY target) m
+        WHERE kept._rid = m.target;
+    """)
+    (moved,) = con.execute("SELECT count(*) FROM moves").fetchall()[0]
+    if moved:
+        log.info("merged %s detached kept parts into a neighbouring kept unit", moved)
+
+
 def append(stage3: Path, loc: str, version: str, code_field: str | None) -> None:
     """Write the stage 3 file plus any kept units, with the previous depth's columns.
 
@@ -434,10 +460,14 @@ def append(stage3: Path, loc: str, version: str, code_field: str | None) -> None
     dst = stage3.with_name(f"{stage3.stem}_snapshot.parquet")
     con.execute(f"""
         CREATE TABLE kept AS
-        SELECT ST_Transform(geometry, {_sql_str(crs)}) AS geometry, {", ".join(items)}
+        SELECT row_number() OVER () AS _rid, adm1_pcode AS _adm1,
+            ST_Transform(geometry, {_sql_str(crs)}) AS geometry, {", ".join(items)}
         FROM read_parquet({_sql_str(src)}) WHERE adm1_pcode IN ({_sql_list(kept)});
+    """)
+    _merge_detached(con)
+    con.execute(f"""
         COPY (SELECT * FROM read_parquet({_sql_str(stage3)})
-              UNION ALL BY NAME FROM kept)
+              UNION ALL BY NAME SELECT * EXCLUDE (_rid, _adm1) FROM kept)
         TO {_sql_str(dst)} ({_COPY_OPTIONS});
     """)
     (added,) = con.execute("SELECT count(*) FROM kept").fetchall()[0]
