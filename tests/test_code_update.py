@@ -613,6 +613,32 @@ def test_undivided_unit_keeps_its_parents_code(tmp_path):
     ]
 
 
+def test_code_under_two_parents_is_retained(tmp_path):
+    """An OLD code repeated under two parents keeps its code."""
+    rows = [
+        {
+            "adm1_code": a1,
+            "adm1_name": n1,
+            "adm2_code": a2,
+            "adm2_name": n2,
+            "wkt": _square(x, y),
+        }
+        for a1, n1, a2, n2, x, y in [
+            ("XX.001", "N", "XX.001.001", "A", 0, 0),
+            ("XX.002", "S", "XX.001.001", "A", 0, 1),
+            ("XX.002", "S", "XX.002.001", "B", 1, 1),
+        ]
+    ]
+    old_path = tmp_path / "old.parquet"
+    _write_synthetic(old_path, rows)
+    changelog_path = tmp_path / "changelog.csv"
+    code_update(
+        old_path, old_path, tmp_path / "out.parquet", changelog_path, **_TEMPLATES_AB
+    )
+
+    assert all(r["code_outcome"] == "retained" for r in _read_changelog(changelog_path))
+
+
 def test_split_never_reuses_a_retired_number(tmp_path):
     """A split unit's code is retired; its children number above it, not into it."""
     old_rows = [

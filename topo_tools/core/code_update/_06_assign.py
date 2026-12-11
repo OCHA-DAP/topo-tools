@@ -187,9 +187,13 @@ def main(  # noqa: C901, PLR0913, PLR0915
     level_new_codes: dict[int, str] = {}
 
     old_codes = {c for c in old_code_by_fid.values() if c is not None}
+    dsl_a_columns = {
+        r[0] for r in conn.execute(f'DESCRIBE "{name}_dsl_{n}_a"').fetchall()
+    }
+    # Dissolve drops the parent column when one code sits under several parents.
     old_parent_by_fid = (
         _fetch_dict(conn, f"{name}_dsl_{n}_a", "fid", side_a.columns[prev_level])
-        if prev_level is not None
+        if prev_level is not None and side_a.columns[prev_level] in dsl_a_columns
         else {}
     )
 
