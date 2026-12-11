@@ -23,6 +23,7 @@ With no dataset there, prints ref_version=none version=v01 and exits cleanly.
 import argparse
 import json
 import logging
+import math
 import re
 import shutil
 import sys
@@ -111,9 +112,12 @@ def release_version(gdb: Path, layers: list[str]) -> str | None:
         meta, _, _, fields = pyogrio.raw.read(
             str(gdb), layer=layer, read_geometry=False, columns=["version"]
         )
-        if "version" not in meta["fields"]:
+        # pyogrio returns a NULL in an integer field as NaN.
+        if "version" not in meta["fields"] or any(
+            v is None or math.isnan(v) for v in fields[0]
+        ):
             return None
-        versions.update(int(v) for v in fields[0] if v is not None)
+        versions.update(int(v) for v in fields[0])
     return f"v{versions.pop():02d}" if len(versions) == 1 else None
 
 
