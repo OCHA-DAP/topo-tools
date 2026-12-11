@@ -39,13 +39,10 @@ caller inspecting the leaf table alone cannot tell the two cases apart.
 `schema-fill` closes that gap directly: once a leaf table is properly
 attributed (every row's real depth stamped), `package-polygons`'s own
 per-level dissolve loop needs no special-casing to build every level
-1..N. The underlying `core.dissolve` primitive's existing, unmodified
-auto-keep-constant-column behavior (any column constant within a group is
-kept via `any_value`) is what makes the depth column survive automatically
-through that per-level loop, with zero new code in `core.dissolve` itself:
-dissolving to admin2 keeps `level` at whatever depth was genuine for
-each resulting group (e.g. `3` if any admin3 unit existed under it, `2` if
-it never went deeper). `schema-fill` (fill) and `package-polygons`
+1..N. `package-polygons` dissolves the depth column with `min` and writes
+`least(depth, n)` in each level-n file, so a unit reads its own depth
+wherever it was never subdivided, and n everywhere else (an admin2 unit
+reads `2` in the admin2 file whether or not it has admin3 units). `schema-fill` (fill) and `package-polygons`
 (dissolve every level in one call) stay separate tools since fill is an
 attribute concern and `package-polygons` is a geometry-aggregation
 concern that works on any already-attributed input, not only a

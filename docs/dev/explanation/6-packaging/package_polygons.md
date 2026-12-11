@@ -91,4 +91,4 @@ pays for a full-table dissolve pass per level.
 `schema-fill` output carry a `level` column holding each row's real depth.
 `package-polygons` dissolves it with `min` and writes `least(depth, n)` in
 each level-n file, so an undivided adm2 unit reads 2 in the adm3 file and
-every unit reads 2 in the adm2 file.
+an admin2 unit with admin3 units reads 2 in the adm2 file.

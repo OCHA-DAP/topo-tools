@@ -956,8 +956,7 @@ def package_lines(  # noqa: PLR0913, PLR0917
     envvar="DEPTH_COLUMN",
     default="level",
     show_default=True,
-    help="Column holding each unit's own admin level in the polygons, points "
-    "and lines, capped at each file's level.",
+    help="Name of the level column in the polygons, points and lines.",
 )
 @click.option(
     "--min-level",

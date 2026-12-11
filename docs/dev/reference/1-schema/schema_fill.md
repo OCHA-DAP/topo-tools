@@ -27,7 +27,7 @@ sidebar:
 
 ## Filling
 
-- `schema-fill` MUST append one new column, named by `depth_column`
+- `schema-fill` MUST write one column, named by `depth_column`
   (`--depth-column` on the CLI, defaulting to `level`), stamping each
   row with the deepest level whose *original* (pre-fill) code column was
   non-NULL. This is the only signal distinguishing a genuine leaf-level
@@ -46,7 +46,7 @@ sidebar:
   per-row pin: two rows in the same input file at different real depths are
   each filled relative to their own depth, never a single file-wide level.
 - `schema-fill` MUST NOT touch geometry, and MUST NOT drop or rename any
-  column other than adding `depth_column`.
+  column other than writing `depth_column`.
 
 ## Outputs
 
