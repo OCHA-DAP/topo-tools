@@ -614,7 +614,7 @@ def test_undivided_unit_keeps_its_parents_code(tmp_path):
 
 
 def test_filled_down_new_units_repeat_their_parents_code(tmp_path):
-    """New units filled down from their parent repeat its new code."""
+    """New units filled down from their parent, same code and name, repeat it."""
 
     def rect(x0, x1):
         return f"POLYGON(({x0} 1, {x1} 1, {x1} 2, {x0} 2, {x0} 1))"
@@ -641,8 +641,10 @@ def test_filled_down_new_units_repeat_their_parents_code(tmp_path):
         new_path,
         [
             *kept,
-            row("JK", "Jammu", "JK", "Jammu", rect(0, 1.5)),
-            row("LA", "Ladakh", "LA", "Ladakh", rect(1.5, 3)),
+            # District 1 shares its state's code by coincidence, not by fill-down.
+            row("1", "Jammu", "1", "Anantnag", rect(0, 0.75)),
+            row("1", "Jammu", "3", "Budgam", rect(0.75, 1.5)),
+            row("2", "Ladakh", "2", "Ladakh", rect(1.5, 3)),
         ],
     )
     output_path = tmp_path / "new_coded.parquet"
@@ -654,7 +656,8 @@ def test_filled_down_new_units_repeat_their_parents_code(tmp_path):
         ("XX.001", "XX.001"),
         ("XX.002", "XX.002.001"),
         ("XX.002", "XX.002.002"),
-        ("XX.005", "XX.005"),
+        ("XX.005", "XX.005.001"),
+        ("XX.005", "XX.005.002"),
         ("XX.006", "XX.006"),
     ]
 

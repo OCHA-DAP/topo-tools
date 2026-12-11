@@ -73,11 +73,26 @@ def _parent_codes(
     conn: DuckDBPyConnection, table: str, side: SideLevels, prev_level: int | None
 ) -> dict:
     """Each unit's parent code, or {} when dissolve dropped the parent column."""
-    # Dissolve drops the parent column when one code sits under several parents.
+    return {
+        fid: code
+        for fid, (code, _) in _identities(conn, table, side, prev_level).items()
+    }
+
+
+def _identities(
+    conn: DuckDBPyConnection, table: str, side: SideLevels, level: int | None
+) -> dict[int, tuple]:
+    """Each unit's (code, name) at level, or {} when dissolve dropped a column."""
+    # Dissolve drops a coarser level's columns when one code sits under several parents.
     columns = {r[0] for r in conn.execute(f'DESCRIBE "{table}"').fetchall()}
-    if prev_level is None or side.columns[prev_level] not in columns:
+    if level is None or side.columns[level] not in columns:
         return {}
-    return _fetch_dict(conn, table, "fid", side.columns[prev_level])
+    name = side.names[level] if side.names[level] in columns else None
+    rows = conn.execute(f"""--sql
+        SELECT fid, "{side.columns[level]}", {f'"{name}"' if name else "NULL"}
+        FROM "{table}"
+    """).fetchall()
+    return {fid: (code, unit_name) for fid, code, unit_name in rows}
 
 
 def _reduce_match_methods(
@@ -199,8 +214,8 @@ def main(  # noqa: C901, PLR0913, PLR0915
 
     old_codes = {c for c in old_code_by_fid.values() if c is not None}
     old_parent_by_fid = _parent_codes(conn, f"{name}_dsl_{n}_a", side_a, prev_level)
-    new_parent_by_fid = _parent_codes(conn, f"{name}_dsl_{n}_b", side_b, prev_level)
-    new_own_by_fid = _fetch_dict(conn, f"{name}_dsl_{n}_b", "fid", side_b.columns[n])
+    new_parent_by_fid = _identities(conn, f"{name}_dsl_{n}_b", side_b, prev_level)
+    new_own_by_fid = _identities(conn, f"{name}_dsl_{n}_b", side_b, n)
 
     def retained_code(a_fid: int, b_fid: int) -> str:
         old_code, parent = old_code_by_fid[a_fid], new_parent_code(b_fid)
@@ -365,7 +380,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
         msg = f"unexpected relationship_class {rel!r}"
         raise ValueError(msg)
 
-    # A filled-down NEW unit repeats its parent's code instead of numbering a child.
+    # A filled-down NEW unit repeats its parent's code and name, so takes its code.
     repeated = {
         k: p
         for k, p in new_batch
