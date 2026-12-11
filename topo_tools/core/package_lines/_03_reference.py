@@ -5,7 +5,7 @@ from pathlib import Path
 
 from duckdb import DuckDBPyConnection
 
-from topo_tools.core.constants import SNAP_TOLERANCE
+from topo_tools.core.constants import SNAP_TOLERANCE, SUBDIVIDE_MAX_VERTICES
 from topo_tools.core.duckdb_utils import bbox_columns_sql
 from topo_tools.core.io import read_and_reproject
 
@@ -17,7 +17,7 @@ def _columns(conn: DuckDBPyConnection, table: str) -> list[str]:
 
 
 def _drop(conn: DuckDBPyConnection, name: str) -> None:
-    for n in range(1, 9):
+    for n in range(1, 10):
         conn.execute(f'DROP TABLE IF EXISTS "{name}_03_tmp{n}"')
 
 
@@ -71,9 +71,11 @@ def main(  # noqa: PLR0915
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{parts}" AS
         SELECT *, {bbox_columns_sql("g")} FROM (
-            SELECT fid AS rid, {ref_side_cols}{extra_cols},
-                   UNNEST(ST_Dump(geom)).geom AS g
-            FROM "{ref}"
+            SELECT row_number() OVER () AS pno, * FROM (
+                SELECT fid AS rid, {ref_side_cols}{extra_cols},
+                       UNNEST(ST_Dump(geom)).geom AS g
+                FROM "{ref}"
+            )
         )
     """)
     conn.execute(f"""--sql
@@ -86,25 +88,60 @@ def main(  # noqa: PLR0915
             FROM (SELECT row_number() OVER () AS tid, * FROM "{table_in}")
         )
     """)
-    buffers = f"{name}_03_tmp8"
+
+    # Long rows are cut at their own vertices into runs sharing an end vertex.
+    chunks, step = f"{name}_03_tmp8", SUBDIVIDE_MAX_VERTICES - 1
     conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{buffers}" AS
-        SELECT tid, ST_Buffer(geom, {tol}) AS buf FROM "{rows}" WHERE exterior OR shared
+        CREATE OR REPLACE TABLE "{chunks}" AS
+        SELECT row_number() OVER () AS cid, tid, g, {bbox_columns_sql("g")} FROM (
+            SELECT tid, ST_MakeLine(list(pt ORDER BY i)) AS g FROM (
+                SELECT tid, i, pt, UNNEST(CASE WHEN i > 1 AND (i - 1) % {step} = 0
+                    THEN [(i - 1) // {step} - 1, (i - 1) // {step}]
+                    ELSE [(i - 1) // {step}] END) AS run
+                FROM (
+                    SELECT tid, generate_subscripts(pts, 1) AS i, UNNEST(pts) AS pt
+                    FROM (
+                        SELECT tid, [v.geom FOR v IN ST_Dump(ST_Points(geom))] AS pts
+                        FROM "{rows}"
+                        WHERE (exterior OR shared)
+                          AND ST_NPoints(geom) > {SUBDIVIDE_MAX_VERTICES}
+                    )
+                )
+            )
+            GROUP BY tid, run
+            UNION ALL
+            SELECT tid, geom FROM "{rows}"
+            WHERE (exterior OR shared) AND ST_NPoints(geom) <= {SUBDIVIDE_MAX_VERTICES}
+        )
     """)
+    # A part matches when it lies along its row, judged against the chunks near it.
+    near = f"""
+          ON ch.xmin <= p.xmax + {tol} AND ch.xmax >= p.xmin - {tol}
+         AND ch.ymin <= p.ymax + {tol} AND ch.ymax >= p.ymin - {tol}"""
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{matches}" AS
-        SELECT row_number() OVER (ORDER BY t.tid, p.rid, ST_AsWKB(p.g)) AS mid,
-               t.tid, t.exterior, p.*
-        FROM "{rows}" t
-        JOIN "{buffers}" u USING (tid)
-        JOIN "{parts}" p
-          ON p.xmin <= t.xmax AND p.xmax >= t.xmin
-         AND p.ymin <= t.ymax AND p.ymax >= t.ymin
-        WHERE ST_Length(ST_Difference(p.g, u.buf)) <= {tol} AND (
-            (t.exterior AND (p.{ac} = t.{ac} OR p.{bc} = t.{ac}))
-            OR (p.{ac} = t.{ac} AND p.{bc} = t.{bc})
-            OR (p.{ac} = t.{bc} AND p.{bc} = t.{ac})
+        WITH cand AS (
+            SELECT t.tid, t.exterior, p.pno
+            FROM "{rows}" t
+            JOIN "{parts}" p
+              ON p.xmin <= t.xmax AND p.xmax >= t.xmin
+             AND p.ymin <= t.ymax AND p.ymax >= t.ymin
+            WHERE (t.exterior OR t.shared) AND (
+                (t.exterior AND (p.{ac} = t.{ac} OR p.{bc} = t.{ac}))
+                OR (p.{ac} = t.{ac} AND p.{bc} = t.{bc})
+                OR (p.{ac} = t.{bc} AND p.{bc} = t.{ac})
+            )
+        ), local AS (
+            SELECT c.tid, c.exterior, c.pno, ST_Union_Agg(ch.g) AS u
+            FROM cand c
+            JOIN "{parts}" p ON p.pno = c.pno
+            JOIN "{chunks}" ch{near} AND ch.tid = c.tid
+            GROUP BY c.tid, c.exterior, c.pno
         )
+        SELECT row_number() OVER (ORDER BY l.tid, p.rid, ST_AsWKB(p.g)) AS mid,
+               l.tid, l.exterior, p.*
+        FROM local l JOIN "{parts}" p ON p.pno = l.pno
+        WHERE ST_Length(ST_Difference(p.g, ST_Buffer(l.u, {tol}))) <= {tol}
     """)
     # A reference that draws one line twice keeps its first copy.
     conn.execute(f"""--sql
@@ -118,13 +155,16 @@ def main(  # noqa: PLR0915
     """)
 
     uncovered = conn.execute(f"""--sql
-        SELECT count(*), sum(ST_Length_Spheroid(gap)) FROM (
-            SELECT CASE WHEN u IS NULL THEN t.geom
-                        ELSE ST_Difference(t.geom, ST_Buffer(u, {tol})) END AS gap
-            FROM "{rows}" t
+        SELECT count(DISTINCT tid), sum(ST_Length_Spheroid(gap)) FROM (
+            SELECT ch.tid, CASE WHEN m.u IS NULL THEN ch.g
+                        ELSE ST_Difference(ch.g, ST_Buffer(m.u, {tol})) END AS gap
+            FROM "{chunks}" ch
+            JOIN "{rows}" t ON t.tid = ch.tid
             LEFT JOIN (
-                SELECT tid, ST_Union_Agg(g) AS u FROM "{matches}" GROUP BY tid
-            ) m USING (tid)
+                SELECT ch.cid, ST_Union_Agg(p.g) AS u
+                FROM "{chunks}" ch JOIN "{matches}" p{near} AND p.tid = ch.tid
+                GROUP BY ch.cid
+            ) m ON m.cid = ch.cid
             WHERE t.exterior
         ) WHERE ST_Length(gap) > {tol}
     """).fetchall()[0]
@@ -143,43 +183,73 @@ def main(  # noqa: PLR0915
     )
     p_extras = "".join(f', p."{c}"' for c in extras)
     x_extras = "".join(f', arg_max("{c}", ST_Length(g)) AS "{c}"' for c in extras)
-    # Where each piece starts along its outer row, read in the row's direction.
-    a, b = "ST_StartPoint(p.g)", "ST_EndPoint(p.g)"
-    mid = "ST_LineLocatePoint(t.geom, ST_LineInterpolatePoint(p.g, 0.5))"
-    d = f"(ST_LineLocatePoint(t.geom, ST_LineInterpolatePoint(p.g, 0.5001)) - {mid})"
-    forward = f"(CASE WHEN abs({d}) > 0.5 THEN -{d} ELSE {d} END) >= 0"
     pieces, verts, cuts = (f"{name}_03_tmp{n}" for n in (5, 6, 7))
+    # Each piece starts at the end the row reaches first on its way to the midpoint.
+    fa = "ST_LineLocatePoint(t.geom, ST_StartPoint(p.g))"
+    fb = "ST_LineLocatePoint(t.geom, ST_EndPoint(p.g))"
+    fm = "ST_LineLocatePoint(t.geom, ST_LineInterpolatePoint(p.g, 0.5))"
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{pieces}" AS
-        SELECT row_number() OVER () AS pid, t.tid, t.geom AS row_geom,
-               ST_IsClosed(t.geom) AS closed, ST_NPoints(t.geom) AS n,
-               {keep}, {b_sql}{p_extras},
-               CASE WHEN {forward} THEN {a} ELSE {b} END AS c,
-               ST_LineLocatePoint(
-                   t.geom, CASE WHEN {forward} THEN {a} ELSE {b} END
-               ) AS st
-        FROM "{rows}" t JOIN "{matches}" p ON p.tid = t.tid
-        WHERE t.exterior
+        SELECT *, CASE WHEN start_is_a THEN fa ELSE fb END AS sf,
+               CASE WHEN start_is_a THEN pa ELSE pb END AS c
+        FROM (
+            SELECT *, CASE WHEN fa <= fb THEN fa <= fm AND fm <= fb
+                           ELSE NOT (fb < fm AND fm < fa) END AS start_is_a
+            FROM (
+                SELECT row_number() OVER () AS pid, t.tid,
+                       ST_IsClosed(t.geom) AS closed, ST_Length(p.g) AS plen,
+                       {keep}, {b_sql}{p_extras},
+                       {fa} AS fa, {fb} AS fb,
+                       {fm} AS fm,
+                       ST_StartPoint(p.g) AS pa, ST_EndPoint(p.g) AS pb
+                FROM "{rows}" t JOIN "{matches}" p ON p.tid = t.tid
+                WHERE t.exterior
+            )
+        )
     """)
     # A closed row's last vertex repeats its first, so it isn't listed twice.
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{verts}" AS
-        SELECT tid, i::DOUBLE AS key, ST_PointN(geom, i::INTEGER) AS p
+        SELECT tid, key, p,
+               coalesce(sum(step) OVER w / nullif(len, 0), 0.0) AS f,
+               max(key) OVER (PARTITION BY tid) AS m
         FROM (
-            SELECT tid, geom, UNNEST(generate_series(
-                1, ST_NPoints(geom) - CASE WHEN ST_IsClosed(geom) THEN 1 ELSE 0 END
-            )) AS i
-            FROM "{rows}" WHERE exterior
+            SELECT tid, key, p, len,
+                   coalesce(ST_Distance(p, lag(p) OVER (PARTITION BY tid ORDER BY key)),
+                            0.0) AS step
+            FROM (
+                SELECT tid, ST_Length(geom) AS len, i AS key,
+                       ST_PointN(geom, i::INTEGER) AS p
+                FROM (
+                    SELECT tid, geom, UNNEST(generate_series(1, ST_NPoints(geom)
+                        - CASE WHEN ST_IsClosed(geom) THEN 1 ELSE 0 END)) AS i
+                    FROM "{rows}" WHERE exterior
+                )
+            )
         )
+        WINDOW w AS (PARTITION BY tid ORDER BY key)
     """)
-    # Each cut goes to the row's nearest vertex, so no vertex is ever added.
+    # Each break goes to the nearer of the row's two vertices around it.
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{cuts}" AS
-        SELECT c.pid, arg_min(v.key, ST_Distance(v.p, c.c)) AS key,
-               min(ST_Distance_Sphere(v.p, c.c)) AS moved_m,
-               min(ST_Distance(v.p, c.c)) AS moved
-        FROM "{pieces}" c JOIN "{verts}" v ON v.tid = c.tid
-        GROUP BY c.pid
+        SELECT c.pid, c.tid, c.closed, c.plen, c.fm,
+               CASE WHEN n.key IS NULL OR ST_Distance(a.p, c.c) <= ST_Distance(n.p, c.c)
+                    THEN a.key ELSE n.key END AS key,
+               a.m,
+               least(ST_Distance(a.p, c.c),
+                     coalesce(ST_Distance(n.p, c.c), 'inf'::DOUBLE)) AS moved,
+               CASE WHEN n.key IS NULL OR ST_Distance(a.p, c.c) <= ST_Distance(n.p, c.c)
+                    THEN ST_Distance_Sphere(a.p, c.c)
+                    ELSE ST_Distance_Sphere(n.p, c.c) END AS moved_m
+        FROM "{pieces}" c
+        ASOF JOIN "{verts}" a ON a.tid = c.tid AND a.f <= c.sf
+        ASOF LEFT JOIN (
+            SELECT tid, key, p, f FROM "{verts}"
+            UNION ALL
+            SELECT tid, 1, first(p ORDER BY key), 1.0 FROM "{verts}" v
+            WHERE tid IN (SELECT tid FROM "{rows}" WHERE ST_IsClosed(geom))
+            GROUP BY tid
+        ) n ON n.tid = c.tid AND n.f >= c.sf
     """)
     moved = conn.execute(f"""--sql
         SELECT count(*), max(moved_m) FROM "{cuts}" WHERE moved > {tol}
@@ -191,31 +261,62 @@ def main(  # noqa: PLR0915
             moved[0],
             moved[1],
         )
-    # Pieces run between consecutive cuts over the row's own vertices.
+    # Of breaks on one vertex, only the last along the row starts a piece.
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{cuts}" AS
-        SELECT c.* EXCLUDE (c), k.key AS lo,
-               lead(k.key) OVER w AS hi,
-               first_value(k.key) OVER w AS first_key,
-               count(*) OVER (PARTITION BY c.tid) AS k,
-               row_number() OVER w AS i
-        FROM "{pieces}" c JOIN "{cuts}" k USING (pid)
-        WINDOW w AS (PARTITION BY c.tid ORDER BY k.key, c.st, c.pid)
-    """)
-    conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{pieces}" AS
-        SELECT c.pid, CASE WHEN c.closed AND c.k = 1 THEN any_value(c.row_geom)
-               WHEN count(*) >= 2 THEN ST_MakeLine(list(v.p ORDER BY CASE
-                   WHEN c.closed AND v.key < c.lo THEN v.key + c.n ELSE v.key END
-               )) END AS geom,
-               count(*) AS points
-        FROM "{cuts}" c JOIN "{verts}" v ON v.tid = c.tid AND (
-            (NOT c.closed AND v.key BETWEEN CASE WHEN c.i = 1 THEN 1 ELSE c.lo END
-                                        AND coalesce(c.hi, c.n))
-            OR (c.closed AND c.hi IS NOT NULL AND v.key BETWEEN c.lo AND c.hi)
-            OR (c.closed AND c.hi IS NULL AND (v.key >= c.lo OR v.key <= c.first_key))
+        WITH ordered AS (
+            SELECT *,
+                   lead(key) OVER w AS next_key,
+                   first_value(key) OVER w AS first_key,
+                   count(DISTINCT key) OVER (PARTITION BY tid) AS keys,
+                   count(*) OVER (PARTITION BY tid) AS pieces,
+                   arg_max(pid, plen) OVER (PARTITION BY tid) AS longest
+            FROM "{cuts}"
+            WINDOW w AS (PARTITION BY tid ORDER BY fm, pid)
+        ), kept AS (
+            SELECT * EXCLUDE (next_key, first_key, keys, pieces, longest) FROM ordered
+            WHERE CASE
+                WHEN closed AND keys = 1 THEN pid = longest
+                WHEN closed THEN key <> coalesce(next_key, first_key)
+                ELSE key <> coalesce(next_key, m) OR pieces = 1
+            END
         )
-        GROUP BY c.pid, c.closed, c.k
+        SELECT * EXCLUDE (key),
+               CASE WHEN NOT closed AND row_number() OVER w = 1 THEN 1 ELSE key END
+                   AS lo,
+               coalesce(lead(key) OVER w,
+                        CASE WHEN closed THEN first_value(key) OVER w ELSE m END) AS hi
+        FROM kept
+        WINDOW w AS (PARTITION BY tid ORDER BY fm, pid)
+    """)
+    # Every vertex goes to the piece starting at or before it; a ring wraps.
+    geoms = f"{name}_03_tmp9"
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{geoms}" AS
+        WITH assigned AS (
+            SELECT coalesce(k.pid, w.pid) AS pid, v.key, v.p
+            FROM "{verts}" v
+            ASOF LEFT JOIN "{cuts}" k ON k.tid = v.tid AND v.key >= k.lo
+            LEFT JOIN (
+                SELECT tid, arg_max(pid, lo) AS pid FROM "{cuts}" GROUP BY tid
+            ) w ON w.tid = v.tid
+        ), ends AS (
+            SELECT k.pid, CASE WHEN k.hi > k.lo THEN k.hi ELSE k.hi + k.m END AS ord,
+                   v.p
+            FROM "{cuts}" k JOIN "{verts}" v ON v.tid = k.tid AND v.key = k.hi
+            WHERE k.closed OR k.hi < k.m
+        )
+        SELECT pid, count(*) AS points,
+               CASE WHEN count(*) >= 2 THEN ST_MakeLine(list(p ORDER BY ord)) END
+                   AS geom
+        FROM (
+            SELECT a.pid, CASE WHEN a.key < k.lo THEN a.key + k.m ELSE a.key END
+                       AS ord, a.p
+            FROM assigned a JOIN "{cuts}" k USING (pid)
+            UNION ALL
+            SELECT pid, ord, p FROM ends
+        )
+        GROUP BY pid
     """)
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{name}_03" AS
@@ -229,9 +330,10 @@ def main(  # noqa: PLR0915
             ) x USING (tid)
             WHERE NOT t.exterior
             UNION ALL BY NAME
-            SELECT c.* EXCLUDE (pid, row_geom, closed, n, st, lo, hi, first_key, k, i),
-                   c.lo AS pos, g.geom
-            FROM "{cuts}" c JOIN "{pieces}" g USING (pid)
+            SELECT p.* EXCLUDE (
+                       pid, closed, plen, fa, fb, fm, pa, pb, start_is_a, sf, c
+                   ), p.fm AS pos, g.geom
+            FROM "{pieces}" p JOIN "{geoms}" g USING (pid)
             WHERE g.points >= 2
         )
         ORDER BY tid, pos

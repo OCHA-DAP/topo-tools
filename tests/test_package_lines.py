@@ -1097,19 +1097,30 @@ def test_reference_lines_cut_a_closed_outline_across_its_start(tmp_path):
     ]
 
 
-def test_reference_stub_shorter_than_a_vertex_gap_is_dropped(tmp_path, caplog):
+@pytest.mark.parametrize(
+    ("stub", "main"),
+    [
+        ("LINESTRING(40 10,39.7 10)", "LINESTRING(39.7 10,0 10,0 0,40 0)"),
+        ("LINESTRING(39.7 0,40 0)", "LINESTRING(40 10,0 10,0 0,39.7 0)"),
+    ],
+    ids=["at-start", "at-end"],
+)
+def test_reference_stub_shorter_than_a_vertex_gap_is_dropped(
+    tmp_path, caplog, stub, main
+):
     """A break snaps to the nearest outline vertex; a piece left with no length goes."""
     rows = _reference_rows()
-    stub = rows[0] | {"line_code": 3, "wkt": "LINESTRING(40 10,39.7 10)"}
-    rows[0] |= {"wkt": "LINESTRING(39.7 10,0 10,0 0,40 0)"}
-    output_path = _run_with_reference(tmp_path, [stub, *rows])
+    stub_row = rows[0] | {"line_code": 3, "wkt": stub}
+    rows[0] |= {"wkt": main}
+    output_path = _run_with_reference(tmp_path, [stub_row, *rows])
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         sen = conn.execute(f"""
-            SELECT line_code, ST_AsText(ST_StartPoint(geometry))
+            SELECT line_code, ST_AsText(ST_StartPoint(geometry)),
+                   ST_AsText(ST_EndPoint(geometry))
             FROM '{output_path}' WHERE level < 0 AND a_pcode = 'SEN'
         """).fetchall()
-    assert sen == [(1, "POINT (40 10)")]
+    assert sen == [(1, "POINT (40 10)", "POINT (40 0)")]
     assert "moved 1 reference line break" in caplog.text
 
 
@@ -1137,3 +1148,69 @@ def test_reference_step_runs_on_its_own(tmp_path):
             for p in (whole, stepped)
         ]
     assert got[0] == got[1]
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        (
+            [
+                ("MLI", "LINESTRING(20 0,40 0,40 10,0 10,0 0,19.9 0)"),
+                ("OCN", "LINESTRING(19.9 0,20 0)"),
+            ],
+            [("MLI", 100.0)],
+        ),
+        (
+            [
+                ("OCN", "LINESTRING(9.9 0,10 0)"),
+                ("MLI", "LINESTRING(10 0,30 0)"),
+                ("GIN", "LINESTRING(30 0,40 0,40 10,0 10,0 0,9.9 0)"),
+            ],
+            [("GIN", 80.0), ("MLI", 20.0)],
+        ),
+        (
+            [
+                ("MLI", "LINESTRING(10 0,20.01 0,19.99 0,30 0)"),
+                ("GIN", "LINESTRING(30 0,40 0,40 10,0 10,0 0,10 0)"),
+            ],
+            [("GIN", 80.0), ("MLI", 20.0)],
+        ),
+    ],
+    ids=["breaks-on-one-vertex", "stub-at-ring-start", "backtrack-at-midpoint"],
+)
+def test_reference_ring_cuts_keep_the_whole_ring(tmp_path, case, expected):
+    """Each ring keeps every vertex, split among the pieces that span it."""
+    input_path = tmp_path / "in.parquet"
+    _write_synthetic(input_path, _country_rows(["SEN"]))
+    reference_path = tmp_path / "ref.parquet"
+    _write_synthetic(
+        reference_path,
+        [
+            {
+                "a_pcode": "SEN",
+                "a_name": "nSEN",
+                "b_pcode": b,
+                "b_name": f"n{b}",
+                "wkt": wkt,
+            }
+            for b, wkt in case
+        ],
+    )
+    plain_path = tmp_path / "plain.parquet"
+    package_lines(input_path, plain_path)
+    output_path = tmp_path / "lines.parquet"
+    package_lines(input_path, output_path, reference_lines=reference_path)
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        outline = conn.execute(f"""
+            SELECT b_pcode, ST_Length(geometry) FROM '{output_path}'
+            WHERE level = 0 AND b_pcode NOT LIKE 'SEN%' ORDER BY 1
+        """).fetchall()
+        same = conn.execute(f"""
+            SELECT ST_Equals(
+                (SELECT ST_Union_Agg(geometry) FROM '{output_path}'),
+                (SELECT ST_Union_Agg(geometry) FROM '{plain_path}')
+            )
+        """).fetchall()[0][0]
+    assert outline == expected
+    assert same
