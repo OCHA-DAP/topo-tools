@@ -63,11 +63,13 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      which candidate it responds to, see [Candidates](#candidates)). For a
      new source, run
      `uv run <skill-dir>/scripts/fetch_reference.py {iso3}`: it writes the
-     previous release from `source.coop/hdx/cod-ab/matched` to
+     previous release from the `.gdb` of HDX's `cod-ab-{iso3}` dataset to
      `02_working/{iso3}/{version}/00a_old/` (one `{iso3}_admin{n}.parquet`
-     per level, plus `{iso3}_admin0.parquet` dissolved from its admin1) and
-     prints `ref_version`/`version` (`ref_version=none version=v01` when
-     there's none). Then write `02_working/{iso3}/{version}/metadata.json`
+     per level, admin0 included, with any disputed areas as their own
+     features) and prints `ref_version`/`version`
+     (`ref_version=none version=v01` when there's none,
+     `ref_version=unknown` when the release has no single version: ask the
+     user for it). Then write `02_working/{iso3}/{version}/metadata.json`
      with `country_name`, `country_iso2`, `source` (the organisation) and
      `source_layers`, one entry per layer used: `level`, `url` (the layer's
      own endpoint or file link, never a query URL or viewer page, null for

@@ -2,34 +2,41 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "duckdb",
+#     "numpy",
+#     "pyogrio",
 #     "tenacity",
 #     "truststore",
 # ]
 # ///
-"""Fetch the previous COD-AB release from source.coop into 00a_old/.
+"""Fetch the previous COD-AB release from HDX into 00a_old/.
 
 Standalone (PEP 723) script, run with uv:
 
     uv run <skill-dir>/scripts/fetch_reference.py <iso3>
 
-Reads the highest `vNN` under `matched/{iso3}/` in the hdx/cod-ab catalog on
-source.coop, writes each of its `{iso3}_admin{n}.parquet` layers plus
-`{iso3}_admin0.parquet` (a dissolve of its admin1) to
+Reads the `.gdb` resource of the `cod-ab-{iso3}` dataset on HDX, writes each of
+its `{iso3}_admin{n}` layers (admin0 included) to
 02_working/{iso3}/{version}/00a_old/, and prints the old/new version numbers.
-With no release there, prints ref_version=none version=v01 and exits cleanly.
+With no dataset there, prints ref_version=none version=v01 and exits cleanly.
 """
 
 import argparse
 import json
 import logging
+import math
 import re
+import shutil
+import sys
+import tempfile
 import urllib.error
 import urllib.request
+import zipfile
 from http import HTTPStatus
 from pathlib import Path
 
-import duckdb
+import pyogrio.raw
 import truststore
+from convert import get_layers, to_parquet
 from tenacity import (
     retry,
     retry_if_not_exception_type,
@@ -41,29 +48,27 @@ truststore.inject_into_ssl()
 logging.basicConfig(format="%(message)s", level=logging.INFO)
 log = logging.getLogger(__name__)
 
-_CATALOG = "https://data.source.coop/hdx/cod-ab/matched"
-_COPY_OPTIONS = (
-    "FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2'"
-)
-_VERSION_RE = re.compile(r"^\./(v\d+)/catalog\.json$")
-_ADMIN0_COLUMNS = re.compile(r"^(adm0_.*|iso2|iso3|lang\d*|valid_on|valid_to|version)$")
+_PACKAGE_SHOW = "https://data.humdata.org/api/3/action/package_show?id=cod-ab-{iso3}"
+_HEADERS = {"User-Agent": "topo-tools-cod-ab"}
 
 
 class _NotFoundError(Exception):
     pass
 
 
-@retry(
+_retry = retry(
     retry=retry_if_not_exception_type(_NotFoundError),
     stop=stop_after_attempt(4),
     wait=wait_exponential(multiplier=1, max=20),
     reraise=True,
 )
+
+
+@_retry
 def _get_json(url: str) -> dict:
-    # source.coop answers 403 to urllib's default Python-urllib user agent.
-    request = urllib.request.Request(url, headers={"User-Agent": "topo-tools-cod-ab"})  # noqa: S310 (hardcoded https catalog)
+    request = urllib.request.Request(url, headers=_HEADERS)  # noqa: S310 (hardcoded https API)
     try:
-        with urllib.request.urlopen(request) as resp:  # noqa: S310 (hardcoded https catalog)
+        with urllib.request.urlopen(request) as resp:  # noqa: S310 (hardcoded https API)
             return json.load(resp)
     except urllib.error.HTTPError as e:
         if e.code == HTTPStatus.NOT_FOUND:
@@ -71,30 +76,49 @@ def _get_json(url: str) -> dict:
         raise
 
 
-def _child_hrefs(catalog: dict) -> list[str]:
-    return [link["href"] for link in catalog["links"] if link["rel"] == "child"]
+@_retry
+def _download(url: str, dst: Path) -> None:
+    request = urllib.request.Request(url, headers=_HEADERS)  # noqa: S310 (HDX resource URL)
+    with urllib.request.urlopen(request) as resp, dst.open("wb") as f:  # noqa: S310 (HDX resource URL)
+        shutil.copyfileobj(resp, f)
 
 
-def latest_version(iso3: str) -> str | None:
-    """Return the highest vNN published under matched/{iso3}/, or None."""
+def gdb_url(iso3: str) -> str | None:
+    """Return the dataset's one Geodatabase resource URL, None without a dataset."""
     try:
-        catalog = _get_json(f"{_CATALOG}/{iso3}/catalog.json")
+        package = _get_json(_PACKAGE_SHOW.format(iso3=iso3))["result"]
     except _NotFoundError:
         return None
-    versions = [m[1] for h in _child_hrefs(catalog) if (m := _VERSION_RE.match(h))]
-    return max(versions, key=lambda v: int(v[1:]), default=None)
+    urls = [r["url"] for r in package["resources"] if r["format"] == "Geodatabase"]
+    if len(urls) != 1:
+        sys.exit(f"cod-ab-{iso3} has {len(urls)} Geodatabase resources, expected 1")
+    return urls[0]
 
 
-def layer_urls(iso3: str, version: str) -> dict[str, str]:
-    """Map each layer name (afg_admin1) to its GeoParquet URL."""
-    base = f"{_CATALOG}/{iso3}/{version}"
-    urls = {}
-    for href in _child_hrefs(_get_json(f"{base}/catalog.json")):
-        layer = href.removeprefix("./").split("/")[0]
-        collection = _get_json(f"{base}/{layer}/collection.json")
-        data = collection["assets"][layer]["href"].removeprefix("./")
-        urls[layer] = f"{base}/{layer}/{data}"
-    return urls
+def extract_gdb(zip_path: Path, dst: Path) -> Path:
+    """Extract the zip into dst and return its one .gdb folder."""
+    with zipfile.ZipFile(zip_path) as z:
+        z.extractall(dst)
+    gdbs = list(dst.rglob("*.gdb"))
+    if len(gdbs) != 1:
+        sys.exit(f"{zip_path.name} holds {len(gdbs)} .gdb folders, expected 1")
+    return gdbs[0]
+
+
+def release_version(gdb: Path, layers: list[str]) -> str | None:
+    """Return the layers' shared version as vNN, None when missing or mixed."""
+    versions = set()
+    for layer in layers:
+        meta, _, _, fields = pyogrio.raw.read(
+            str(gdb), layer=layer, read_geometry=False, columns=["version"]
+        )
+        # pyogrio returns a NULL in an integer field as NaN.
+        if "version" not in meta["fields"] or any(
+            v is None or math.isnan(v) for v in fields[0]
+        ):
+            return None
+        versions.update(int(v) for v in fields[0])
+    return f"v{versions.pop():02d}" if len(versions) == 1 else None
 
 
 def increment_version(version: str) -> str:
@@ -102,35 +126,10 @@ def increment_version(version: str) -> str:
     return f"v{int(version[1:]) + 1:02d}"
 
 
-def write_layer(con: duckdb.DuckDBPyConnection, url: str, dst: Path) -> None:
-    """Copy one remote layer to dst, geometry first."""
-    con.execute(f"""
-        COPY (SELECT geometry, * EXCLUDE (geometry) FROM read_parquet('{url}'))
-        TO '{dst}' ({_COPY_OPTIONS})
-    """)
-    count = con.execute(f"SELECT COUNT(*) FROM '{dst}'").fetchone()[0]
-    log.info("  %s: %s features", dst.name, f"{count:,}")
-
-
-def write_admin0(con: duckdb.DuckDBPyConnection, admin1: Path, dst: Path) -> None:
-    """Dissolve admin1 into one admin0 feature, keeping its country-wide columns."""
-    columns = [
-        r[0] for r in con.execute(f"DESCRIBE SELECT * FROM '{admin1}'").fetchall()
-    ]
-    kept = ", ".join(
-        f'any_value("{c}") AS "{c}"' for c in columns if _ADMIN0_COLUMNS.match(c)
-    )
-    con.execute(f"""
-        COPY (SELECT ST_Union_Agg(geometry) AS geometry, {kept} FROM '{admin1}')
-        TO '{dst}' ({_COPY_OPTIONS})
-    """)
-    log.info("  %s: dissolved from %s", dst.name, admin1.name)
-
-
 def main() -> None:
     """Fetch the previous release for one ISO3 into 00a_old/."""
     parser = argparse.ArgumentParser(
-        description="Fetch the previous COD-AB release from source.coop.",
+        description="Fetch the previous COD-AB release from HDX.",
     )
     parser.add_argument("iso3", help="Country ISO3 code (e.g. syr)")
     parser.add_argument(
@@ -139,27 +138,35 @@ def main() -> None:
     args = parser.parse_args()
     iso3 = args.iso3.lower()
 
-    ref_version = latest_version(iso3)
-    if ref_version is None:
-        log.info("No release for %s under %s.", iso3, _CATALOG)
+    url = gdb_url(iso3)
+    if url is None:
+        log.info("No cod-ab-%s dataset on HDX.", iso3)
         log.info("ref_version=none version=v01")
         return
-    new_version = increment_version(ref_version)
-    log.info("Old: %s  New: %s\n", ref_version, new_version)
 
-    old_dir = args.working_dir / iso3 / new_version / "00a_old"
-    old_dir.mkdir(parents=True, exist_ok=True)
-    log.info("Old -> %s/", old_dir)
-    con = duckdb.connect()
-    con.execute("INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs;")
-    try:
-        for layer, url in sorted(layer_urls(iso3, ref_version).items()):
-            write_layer(con, url, old_dir / f"{layer}.parquet")
-        admin1 = old_dir / f"{iso3}_admin1.parquet"
-        if admin1.exists():
-            write_admin0(con, admin1, old_dir / f"{iso3}_admin0.parquet")
-    finally:
-        con.close()
+    with tempfile.TemporaryDirectory(prefix="cod-ab-ref-") as tmp:
+        zip_path = Path(tmp) / "release.gdb.zip"
+        log.info("Downloading %s", url)
+        _download(url, zip_path)
+        gdb = extract_gdb(zip_path, Path(tmp) / "x")
+        admin = re.compile(rf"^{re.escape(iso3)}_admin\d+$", re.IGNORECASE)
+        layers = [layer for layer in get_layers(gdb) if admin.match(layer)]
+        if not layers:
+            sys.exit(f"{gdb.name} has no {iso3}_admin{{n}} layers")
+
+        ref_version = release_version(gdb, layers)
+        if ref_version is None:
+            log.info("%s has a missing or mixed version column.", gdb.name)
+            log.info("ref_version=unknown")
+            sys.exit(1)
+        new_version = increment_version(ref_version)
+        log.info("Old: %s  New: %s\n", ref_version, new_version)
+
+        old_dir = args.working_dir / iso3 / new_version / "00a_old"
+        log.info("Old -> %s/", old_dir)
+        for layer in layers:
+            (old_dir / f"{layer}.parquet").unlink(missing_ok=True)
+        to_parquet(gdb, old_dir, layers=layers)
 
     log.info("ref_version=%s version=%s", ref_version, new_version)
 
