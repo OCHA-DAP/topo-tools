@@ -32,9 +32,13 @@ def main(  # noqa: PLR0915
     Those pieces and the matched coarsest shared rows gain the reference's columns.
     """
     table_in = f"{name}_02"
-    code = conn.execute(
+    comment = conn.execute(
         "SELECT comment FROM duckdb_tables() WHERE table_name = ?", [table_in]
-    ).fetchall()[0][0]
+    ).fetchall()
+    if not comment:
+        msg = f"no {table_in} table: run the boundaries step first"
+        raise ValueError(msg)
+    code = comment[0][0]
     if not code:
         msg = "reference lines need a code column on the input to match sides"
         raise ValueError(msg)
@@ -97,11 +101,13 @@ def main(  # noqa: PLR0915
         CREATE OR REPLACE TABLE "{chunks}" AS
         SELECT row_number() OVER () AS cid, tid, g, {bbox_columns_sql("g")} FROM (
             SELECT tid, ST_MakeLine(list(pt ORDER BY i)) AS g FROM (
-                SELECT tid, i, pt, UNNEST(CASE WHEN i > 1 AND (i - 1) % {step} = 0
-                    THEN [(i - 1) // {step} - 1, (i - 1) // {step}]
-                    ELSE [(i - 1) // {step}] END) AS run
+                SELECT tid, i, pt, UNNEST(CASE
+                    WHEN i = 1 OR (i - 1) % {step} <> 0 THEN [(i - 1) // {step}]
+                    WHEN i = n THEN [(i - 1) // {step} - 1]
+                    ELSE [(i - 1) // {step} - 1, (i - 1) // {step}] END) AS run
                 FROM (
-                    SELECT tid, generate_subscripts(pts, 1) AS i, UNNEST(pts) AS pt
+                    SELECT tid, len(pts) AS n,
+                           generate_subscripts(pts, 1) AS i, UNNEST(pts) AS pt
                     FROM (
                         SELECT tid, [v.geom FOR v IN ST_Dump(ST_Points(geom))] AS pts
                         FROM "{rows}"
@@ -126,8 +132,8 @@ def main(  # noqa: PLR0915
             SELECT t.tid, t.exterior, p.pno
             FROM "{rows}" t
             JOIN "{parts}" p
-              ON p.xmin <= t.xmax AND p.xmax >= t.xmin
-             AND p.ymin <= t.ymax AND p.ymax >= t.ymin
+              ON p.xmin <= t.xmax + {tol} AND p.xmax >= t.xmin - {tol}
+             AND p.ymin <= t.ymax + {tol} AND p.ymax >= t.ymin - {tol}
             WHERE (t.exterior OR t.shared) AND (
                 (t.exterior AND (p.{ac} = t.{ac} OR p.{bc} = t.{ac}))
                 OR (p.{ac} = t.{ac} AND p.{bc} = t.{bc})
@@ -150,8 +156,8 @@ def main(  # noqa: PLR0915
         DELETE FROM "{matches}" q WHERE EXISTS (
             SELECT 1 FROM "{matches}" p
             WHERE p.tid = q.tid AND p.mid < q.mid
-              AND p.xmin <= q.xmax AND p.xmax >= q.xmin
-              AND p.ymin <= q.ymax AND p.ymax >= q.ymin
+              AND p.xmin <= q.xmax + {tol} AND p.xmax >= q.xmin - {tol}
+              AND p.ymin <= q.ymax + {tol} AND p.ymax >= q.ymin - {tol}
               AND ST_Length(ST_Difference(q.g, ST_Buffer(p.g, {tol}))) <= {tol}
         )
     """)

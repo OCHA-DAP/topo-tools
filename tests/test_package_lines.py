@@ -1225,3 +1225,70 @@ def test_reference_columns_named_like_internal_ones_pass_through(tmp_path):
             WHERE level <= 0 ORDER BY ALL
         """).fetchall()
     assert got == [("GMB", 3, 7, 3), ("GMB", 4, 7, 4), ("SEN", 1, 7, 1)]
+
+
+def _single_unit_with_reference(tmp_path, unit_wkt, reference_wkts):
+    input_path = tmp_path / "in.parquet"
+    _write_synthetic(
+        input_path, [{"adm0_pcode": "SEN", "adm0_name": "nSEN", "wkt": unit_wkt}]
+    )
+    reference_path = tmp_path / "ref.parquet"
+    _write_synthetic(
+        reference_path,
+        [
+            {
+                "a_pcode": "SEN",
+                "a_name": "nSEN",
+                "b_pcode": b,
+                "b_name": f"n{b}",
+                "wkt": wkt,
+            }
+            for b, wkt in reference_wkts
+        ],
+    )
+    output_path = tmp_path / "lines.parquet"
+    package_lines(
+        input_path,
+        output_path,
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+        reference_lines=reference_path,
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        return conn.execute(f"""
+            SELECT b_pcode, ST_NPoints(geometry), ST_Length(geometry)
+            FROM '{output_path}' ORDER BY 1
+        """).fetchall()
+
+
+@pytest.mark.parametrize("points", [2697, 2698, 2699])
+def test_reference_long_ring_split_into_runs(tmp_path, points):
+    """A ring whose last vertex would start a new vertex run comes out whole."""
+    bottom = [(i * 0.0001, -(i % 2) * 0.00001) for i in range(points - 4)]
+    x = bottom[-1][0]
+    ring = [*bottom, (x, 0.001), (x / 2, 0.0011), (0.0, 0.001), bottom[0]]
+    wkt = ",".join(f"{a} {b}" for a, b in ring)
+    got = _single_unit_with_reference(
+        tmp_path, f"POLYGON(({wkt}))", [("MLI", f"LINESTRING({wkt})")]
+    )
+    package_lines(tmp_path / "in.parquet", tmp_path / "plain.parquet")
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        plain = conn.execute(f"""
+            SELECT ST_NPoints(geometry) FROM '{tmp_path / "plain.parquet"}'
+        """).fetchall()
+    assert [(b, n) for b, n, _ in got] == [("MLI", plain[0][0])]
+
+
+def test_reference_part_offset_from_a_straight_row_matches(tmp_path):
+    """A part within the tolerance of an axis-aligned row is still its candidate."""
+    got = _single_unit_with_reference(
+        tmp_path,
+        "POLYGON((0 0,10 0,10 10,0 10,0 0))",
+        [
+            ("MLI", "LINESTRING(0 1e-9,10 1e-9)"),
+            ("GIN", "LINESTRING(10 0,10 10,0 10,0 0)"),
+        ],
+    )
+    assert [(b, length) for b, _, length in got] == [("GIN", 30.0), ("MLI", 10.0)]
