@@ -105,19 +105,28 @@ def extract_gdb(zip_path: Path, dst: Path) -> Path:
     return gdbs[0]
 
 
-def release_version(gdb: Path, layers: list[str]) -> str | None:
-    """Return the layers' shared version as vNN, None when missing or mixed."""
+def release_version(gdb: Path, layers: list[str], iso3: str) -> str | None:
+    """Return the iso3 rows' shared version as vNN, None when missing or mixed."""
     versions = set()
     for layer in layers:
         meta, _, _, fields = pyogrio.raw.read(
-            str(gdb), layer=layer, read_geometry=False, columns=["version"]
+            str(gdb),
+            layer=layer,
+            read_geometry=False,
+            columns=["adm0_pcode", "version"],
         )
-        # pyogrio returns a NULL in an integer field as NaN.
-        if "version" not in meta["fields"] or any(
-            v is None or math.isnan(v) for v in fields[0]
-        ):
+        found = dict(zip(meta["fields"], fields, strict=True))
+        if "version" not in found or "adm0_pcode" not in found:
             return None
-        versions.update(int(v) for v in fields[0])
+        own = [
+            v
+            for code, v in zip(found["adm0_pcode"], found["version"], strict=True)
+            if code is not None and code.upper() == iso3.upper()
+        ]
+        # pyogrio returns a NULL in an integer field as NaN.
+        if not own or any(v is None or math.isnan(v) for v in own):
+            return None
+        versions.update(int(v) for v in own)
     return f"v{versions.pop():02d}" if len(versions) == 1 else None
 
 
@@ -154,7 +163,7 @@ def main() -> None:
         if not layers:
             sys.exit(f"{gdb.name} has no {iso3}_admin{{n}} layers")
 
-        ref_version = release_version(gdb, layers)
+        ref_version = release_version(gdb, layers, iso3)
         if ref_version is None:
             log.info("%s has a missing or mixed version column.", gdb.name)
             log.info("ref_version=unknown")
