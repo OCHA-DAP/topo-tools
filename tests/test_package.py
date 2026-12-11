@@ -170,13 +170,33 @@ def test_min_level_leaves_out_coarser_levels(admin2_input, tmp_path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         point_levels = conn.execute(
-            f"SELECT DISTINCT adm_lvl FROM '{out / 'points.parquet'}'"
+            f"SELECT DISTINCT level FROM '{out / 'points.parquet'}'"
         ).fetchall()
         line_levels = conn.execute(
-            f"SELECT DISTINCT adm_lvl FROM '{out / 'lines.parquet'}'"
+            f"SELECT DISTINCT level FROM '{out / 'lines.parquet'}'"
         ).fetchall()
     assert point_levels == [(2,)]
     assert line_levels == [(2,)]
+
+
+def test_depth_column_names_every_output(admin2_input, tmp_path):
+    out = tmp_path / "out"
+    package(
+        admin2_input,
+        str(out / "{x}.parquet"),
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+        depth_column="depth",
+        block=False,
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        for f in ("admin1", "admin2", "points", "lines"):
+            columns = {
+                r[0] for r in conn.execute(f"DESCRIBE '{out / f}.parquet'").fetchall()
+            }
+            assert "depth" in columns, f
+            assert "level" not in columns, f
 
 
 def test_cli_default_naming(admin2_input):

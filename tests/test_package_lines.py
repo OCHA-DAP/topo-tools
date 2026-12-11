@@ -48,7 +48,7 @@ def _fetch_lines(path):
     with duckdb.connect() as conn:
         conn.execute("LOAD spatial")
         return conn.execute(f"""
-            SELECT a_pcode, b_pcode, adm_lvl, ST_AsText(geometry)
+            SELECT a_pcode, b_pcode, level, ST_AsText(geometry)
             FROM '{path}'
         """).fetchall()
 
@@ -122,7 +122,7 @@ def test_explicit_schema_carries_finest_siblings_no_metadata(tmp_path):
         """).fetchall()
     assert columns == {
         *(f"{side}_{g}" for side in "ab" for g in ("id", "name", "name1", "pcode")),
-        "adm_lvl",
+        "level",
         "geometry",
     }
     assert [sorted(r[i] for i in (0, 4)) for r in shared] == [["A", "B"]]
@@ -200,7 +200,7 @@ def test_three_squares_middle_produces_two_exterior_rows(tmp_path):
 
     rows = _fetch_lines(output_path)
     exterior_by_code: dict[str, list[str]] = {}
-    for left_code, right_code, _adm_lvl, geom in rows:
+    for left_code, right_code, _level, geom in rows:
         if right_code is None:
             exterior_by_code.setdefault(left_code, []).append(geom)
 
@@ -603,11 +603,11 @@ def test_multi_level_classification(tmp_path):
         conn.execute("LOAD spatial")
         shared = conn.execute(f"""
             SELECT ST_X(ST_PointN(geometry, 1)), ST_X(ST_PointN(geometry, 2)),
-                   adm_lvl, a_pcode, b_pcode
+                   level, a_pcode, b_pcode
             FROM '{output_path}' WHERE b_pcode IS NOT NULL
         """).fetchall()
         exterior = conn.execute(f"""
-            SELECT DISTINCT adm_lvl, a_pcode FROM '{output_path}'
+            SELECT DISTINCT level, a_pcode FROM '{output_path}'
             WHERE b_pcode IS NULL ORDER BY a_pcode
         """).fetchall()
     by_x = {frozenset((x1, x2)): row for x1, x2, *row in shared}
@@ -671,7 +671,7 @@ def test_single_level_auto_detect_writes_code_and_name(tmp_path):
         )
         columns = [d[0] for d in result.description]
         out = result.fetchall()
-    assert columns == ["a_code", "a_name", "b_code", "b_name", "adm_lvl"]
+    assert columns == ["a_code", "a_name", "b_code", "b_name", "level"]
     assert len(out) == 1
     assert {out[0][:2], out[0][2:4]} == {
         ("SN0101", "Dakar"),
@@ -701,7 +701,7 @@ def test_single_level_with_repeated_names_is_one_level(tmp_path):
         )
         columns = [d[0] for d in result.description]
         out = result.fetchall()
-    assert columns == ["a_code", "a_name", "b_code", "b_name", "adm_lvl"]
+    assert columns == ["a_code", "a_name", "b_code", "b_name", "level"]
     assert len(out) == len(names) - 1
     assert out[0][:4] in {
         ("U0", "France", "U1", "France"),
@@ -770,7 +770,7 @@ def test_single_country_outline_is_depth_zero(tmp_path, explicit):
     package_lines(input_path, output_path, **fields)
     with duckdb.connect() as conn:
         outer = conn.execute(f"""
-            SELECT DISTINCT adm_lvl, columns('^a_') FROM '{output_path}'
+            SELECT DISTINCT level, columns('^a_') FROM '{output_path}'
             WHERE columns('^b_.*code$') IS NULL
         """).fetchall()
     assert outer == [(0, "SEN", "nSEN")]
@@ -788,7 +788,7 @@ def test_bare_constant_root_outline_labelled_as_code(tmp_path):
     package_lines(input_path, output_path)
     with duckdb.connect() as conn:
         outer = conn.execute(f"""
-            SELECT DISTINCT adm_lvl, a_code, a_name FROM '{output_path}'
+            SELECT DISTINCT level, a_code, a_name FROM '{output_path}'
             WHERE b_code IS NULL
         """).fetchall()
     assert outer == [(0, "SEN", "nSEN")]
@@ -804,7 +804,7 @@ def test_root_code_blank_on_some_rows_keeps_shared_depth(tmp_path):
     package_lines(input_path, output_path)
     with duckdb.connect() as conn:
         shared = conn.execute(f"""
-            SELECT LEAST(a_pcode, b_pcode), GREATEST(a_pcode, b_pcode), adm_lvl
+            SELECT LEAST(a_pcode, b_pcode), GREATEST(a_pcode, b_pcode), level
             FROM '{output_path}' WHERE b_pcode IS NOT NULL ORDER BY ALL
         """).fetchall()
     assert shared == [("SEN0", "SEN1", 1), ("SEN00", "SEN01", 2), ("SEN10", "SEN11", 2)]
@@ -820,7 +820,7 @@ def test_multi_country_outer_edges_are_depth_minus_one(tmp_path):
     )
     with duckdb.connect() as conn:
         depths = conn.execute(f"""
-            SELECT DISTINCT adm_lvl, b_pcode IS NULL FROM '{output_path}' ORDER BY ALL
+            SELECT DISTINCT level, b_pcode IS NULL FROM '{output_path}' ORDER BY ALL
         """).fetchall()
     assert depths == [(-1, True), (0, False), (1, False), (2, False)]
 
@@ -846,7 +846,7 @@ def test_explicit_fields_on_admin0_only_layer(tmp_path):
     )
     with duckdb.connect() as conn:
         shared = conn.execute(f"""
-            SELECT adm_lvl, a_pcode, b_pcode FROM '{output_path}'
+            SELECT level, a_pcode, b_pcode FROM '{output_path}'
             WHERE b_pcode IS NOT NULL
         """).fetchall()
     assert shared == [(0, "GMB", "SEN")]
@@ -901,7 +901,7 @@ def test_coarse_border_one_row_per_run_left_side_first(tmp_path, case, reverse):
         shared = conn.execute(f"""
             SELECT ST_Y(ST_StartPoint(geometry)), ST_Y(ST_EndPoint(geometry))
             FROM '{output_path}'
-            WHERE adm_lvl = 1 AND a_pcode = 'P1' AND b_pcode = 'P2'
+            WHERE level = 1 AND a_pcode = 'P1' AND b_pcode = 'P2'
             ORDER BY 1
         """).fetchall()
         swapped = conn.execute(f"""
@@ -915,7 +915,7 @@ def test_coarse_border_one_row_per_run_left_side_first(tmp_path, case, reverse):
             seg AS (
                 SELECT a_pcode, ST_PointN(geometry, 1) AS p,
                        ST_PointN(geometry, 2) AS q
-                FROM '{output_path}' WHERE adm_lvl <= 1
+                FROM '{output_path}' WHERE level <= 1
             )
             SELECT count(*) FROM seg JOIN units u ON u.code = seg.a_pcode
             WHERE NOT ST_Contains(u.geom, ST_Point(

@@ -58,7 +58,7 @@ sidebar:
   first, and every row's line MUST run with the `a_*` unit on its left.
 - `package-lines` MUST classify every shared row by the coarsest detected
   level at which its two sides' code columns first differ, into a depth
-  column (`adm_lvl` by default, overridable via `depth_column`). An
+  column (`level` by default, overridable via `depth_column`). An
   exterior row MUST take the coarsest detected level's depth when that
   level has a single unit (its outline), and one level coarser
   (`min(levels) - 1`, e.g. -1) otherwise, where it MAY be a coastline or a
@@ -104,7 +104,7 @@ from every detected level, deduplicated so no segment repeats:
 
 ### Example 2: style by boundary depth
 
-`adm_lvl` (or a custom `--depth-column`) lets a web map style an
+`level` (or a custom `--depth-column`) lets a web map style an
 international boundary (level 0) differently from a sub-national one:
 
     topo-tools package-lines adm3.geojson --depth-column boundary_level

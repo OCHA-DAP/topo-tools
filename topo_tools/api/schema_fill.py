@@ -43,7 +43,7 @@ def fill(  # noqa: PLR0913
     overwrite: bool = True,
     debug: bool = False,
     step: str | None = None,
-    depth_column: str = "adm_lvl",
+    depth_column: str = "level",
 ) -> None:
     """Cascade admin-hierarchy columns down for one input file.
 
@@ -79,6 +79,7 @@ def fill(  # noqa: PLR0913
             if s == "inputs":
                 inputs.main(conn, name, input_path, schema)
             elif s == "fill":
+                fill_stage.drop_depth_column(conn, f"{name}_01", depth_column)
                 levels = (
                     detect_levels(conn, f"{name}_01", schema)
                     if schema is not None

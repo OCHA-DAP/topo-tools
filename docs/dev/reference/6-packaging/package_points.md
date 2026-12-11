@@ -32,11 +32,13 @@ sidebar:
   does not equal that level's distinct code-column count in the input, or
   if any output point is not covered by its own source polygon
   (`ST_Covers`).
-- Every level's points MUST be tagged with a depth column (`adm_lvl` by
+- Every level's points MUST be tagged with a depth column (`level` by
   default, overridable via `depth_column`), holding that level's own
   numeric depth. An input column of the same name (e.g. `schema-fill`'s
-  real-depth stamp) MUST be dropped and replaced, logged, matching
-  `package-lines`.
+  real-depth stamp) MUST be dropped and replaced, logging a warning, and a
+  unit whose input depth is below a level MUST get no point at that level,
+  so a unit filled down from a coarser level is labelled at its own level
+  only.
 - Every level's own identity columns, including a whole-table-constant
   root's, MUST land under one name shared across every level: the source
   file's own naming convention (e.g. `pcode`, `name`, derived by stripping
@@ -82,6 +84,6 @@ level:
 
 ### Example 2: custom depth column
 
-Rename the stamped level column from `adm_lvl` to something else:
+Rename the stamped level column from `level` to something else:
 
-    topo-tools package-points adm3.geojson --depth-column level
+    topo-tools package-points adm3.geojson --depth-column depth

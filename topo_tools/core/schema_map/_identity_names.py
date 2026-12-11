@@ -33,7 +33,7 @@ def check_identity_names(
     conn: DuckDBPyConnection,
     table: str,
     schema: TargetSchema | None,
-    depth_column: str = "adm_lvl",
+    depth_column: str = "level",
 ) -> None:
     """Raise ValueError if package-points or package-lines would clash on a name."""
     reserved = {"fid", "geom", "geometry", depth_column}

@@ -7,7 +7,7 @@ sidebar:
     variant: caution
 ---
 
-`schema-fill` stamps a new depth column, `adm_lvl` by default (overridable
+`schema-fill` stamps a new depth column, `level` by default (overridable
 via `depth_column`/`--depth-column`), recording each row's real, pre-fill
 depth, then pins every admin-hierarchy column past that depth to the row's
 own value at (or nearest below) that depth (e.g. a row whose real depth is
@@ -39,13 +39,10 @@ caller inspecting the leaf table alone cannot tell the two cases apart.
 `schema-fill` closes that gap directly: once a leaf table is properly
 attributed (every row's real depth stamped), `package-polygons`'s own
 per-level dissolve loop needs no special-casing to build every level
-1..N. The underlying `core.dissolve` primitive's existing, unmodified
-auto-keep-constant-column behavior (any column constant within a group is
-kept via `any_value`) is what makes the depth column survive automatically
-through that per-level loop, with zero new code in `core.dissolve` itself:
-dissolving to admin2 keeps `adm_lvl` at whatever depth was genuine for
-each resulting group (e.g. `3` if any admin3 unit existed under it, `2` if
-it never went deeper). `schema-fill` (fill) and `package-polygons`
+1..N. `package-polygons` dissolves the depth column with `min` and writes
+`least(depth, n)` in each level-n file, so a unit reads its own depth
+wherever it was never subdivided, and n everywhere else (an admin2 unit
+reads `2` in the admin2 file whether or not it has admin3 units). `schema-fill` (fill) and `package-polygons`
 (dissolve every level in one call) stay separate tools since fill is an
 attribute concern and `package-polygons` is a geometry-aggregation
 concern that works on any already-attributed input, not only a
@@ -113,7 +110,7 @@ code column (e.g. `adm0_id`), and simply leaves it out otherwise, so a
 table with no level-0 column behaves exactly as before. This closes the
 gap for datasets like `fieldmaps/admin-boundaries`, where a territory has
 ADM0 geometry but zero sub-national source rows: `adm1_id`..`adm4_id` fall
-back to `adm0_id` and `adm_lvl` reads `0`, through the same per-family
+back to `adm0_id` and `level` reads `0`, through the same per-family
 fill machinery used for every other level (see `docs/adr/0091`).
 
 Auto-detecting instead, `detect_level_columns()` finds every level

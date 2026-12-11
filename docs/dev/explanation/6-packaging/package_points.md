@@ -97,9 +97,11 @@ cores:
 | --------------------------------- | ---------------------------------- | --------- | -------- | ------------------------------------ |
 | Global admin4 (`portolan/global/admin4/admin4.parquet`, 217,223 rows, 5 detected levels, `--depth-column pkg_lvl`) | 297,503 (111 + 1,889 + 19,842 + 58,438 + 217,223) | 483s | 8.01 GB | Every point `ST_Covers`-ed by its own source polygon |
 
-**`depth_column` on the input.** Files run through `schema-fill`, and the
-portolan catalog's global admin files, already carry an `adm_lvl` column
-holding each row's real depth. `_02_points.py` drops it before dissolving
-and stamps each point with the level it labels, the same way
-`package-lines` stamps each segment's coarsest level, logging the
-replacement.
+**`depth_column` on the input.** Files run through `schema-fill`, and HDX
+COD-AB layers, already carry a `level` column holding each row's real
+depth. `_02_points.py` keeps each row's value aside, drops the column
+before dissolving, and leaves out of each level-n dissolve the rows whose
+depth is below n, so a unit filled down from a coarser level gets a point
+at its own level only. Each point is stamped with the level it labels, the
+same way `package-lines` stamps each segment's coarsest level, logging a
+warning for the replacement.

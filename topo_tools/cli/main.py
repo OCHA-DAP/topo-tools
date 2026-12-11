@@ -160,7 +160,7 @@ _FILL_OPTIONS = (
     click.option(
         "--depth-column",
         envvar="DEPTH_COLUMN",
-        default="adm_lvl",
+        default="level",
         show_default=True,
         help="Name of the added column holding each row's own admin level. "
         "Needs --fill-schema.",
@@ -601,6 +601,14 @@ def name_clean(  # noqa: PLR0913, PLR0917
     "columns.",
 )
 @click.option(
+    "--depth-column",
+    envvar="DEPTH_COLUMN",
+    default="level",
+    show_default=True,
+    help="Column holding each unit's own admin level, capped at the level of "
+    "the file it's written to.",
+)
+@click.option(
     "--overwrite",
     envvar="OVERWRITE",
     type=bool,
@@ -645,6 +653,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
     code_field: str | None,
     output_columns: tuple[str, ...],
     aggregations: tuple[str, ...],
+    depth_column: str,
     overwrite: bool,  # noqa: FBT001
     threads: int | None,
     debug: bool,  # noqa: FBT001
@@ -679,6 +688,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
             code_field=code_field,
             output_columns=_parse_pairs(output_columns, "--output-column", "from=to"),
             aggregations=_parse_pairs(aggregations, "--aggregation", "column=function"),
+            depth_column=depth_column,
             threads=threads,
             tmp_dir=tmp_dir,
             overwrite=overwrite,
@@ -711,7 +721,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
 @click.option(
     "--depth-column",
     envvar="DEPTH_COLUMN",
-    default="adm_lvl",
+    default="level",
     show_default=True,
     help="Name of the added column holding each point's admin level.",
 )
@@ -814,7 +824,7 @@ def package_points(  # noqa: PLR0913, PLR0917
 @click.option(
     "--depth-column",
     envvar="DEPTH_COLUMN",
-    default="adm_lvl",
+    default="level",
     show_default=True,
     help="Name of the added column holding the coarsest admin level each "
     "boundary line belongs to.",
@@ -942,6 +952,13 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "for more columns.",
 )
 @click.option(
+    "--depth-column",
+    envvar="DEPTH_COLUMN",
+    default="level",
+    show_default=True,
+    help="Name of the level column in the polygons, points and lines.",
+)
+@click.option(
     "--min-level",
     envvar="MIN_LEVEL",
     type=int,
@@ -1002,6 +1019,7 @@ def package(  # noqa: PLR0913, PLR0917
     code_field: str | None,
     output_columns: tuple[str, ...],
     aggregations: tuple[str, ...],
+    depth_column: str,
     min_level: int | None,
     no_clean: bool,  # noqa: FBT001
     no_block: bool,  # noqa: FBT001
@@ -1044,6 +1062,7 @@ def package(  # noqa: PLR0913, PLR0917
             code_field,
             output_columns=_parse_pairs(output_columns, "--output-column", "from=to"),
             aggregations=_parse_pairs(aggregations, "--aggregation", "column=function"),
+            depth_column=depth_column,
             min_level=min_level,
             clean=not no_clean,
             block=not no_block,
@@ -2539,7 +2558,7 @@ def schema_detect(  # noqa: PLR0913, PLR0917
 @click.option(
     "--depth-column",
     envvar="DEPTH_COLUMN",
-    default="adm_lvl",
+    default="level",
     show_default=True,
     help="Name of the added column holding each row's own admin level, "
     "taken before filling.",
@@ -2560,7 +2579,7 @@ def schema_fill(  # noqa: PLR0913, PLR0917
 
     A row for an admin2 unit in an admin4 file gets its admin2 code and
     name copied into the admin3 and admin4 columns. A column for the row's
-    own admin level ("adm_lvl") is added first, so filled rows can be told
+    own admin level ("level") is added first, so filled rows can be told
     apart. A missing value at a row's own level is left empty.
 
     \b

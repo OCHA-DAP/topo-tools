@@ -27,13 +27,13 @@ sidebar:
 
 ## Filling
 
-- `schema-fill` MUST append one new column, named by `depth_column`
-  (`--depth-column` on the CLI, defaulting to `adm_lvl`), stamping each
+- `schema-fill` MUST write one column, named by `depth_column`
+  (`--depth-column` on the CLI, defaulting to `level`), stamping each
   row with the deepest level whose *original* (pre-fill) code column was
   non-NULL. This is the only signal distinguishing a genuine leaf-level
   row from a coarser row whose deeper columns were only ever filled down.
-- `schema-fill` MUST raise `ValueError` if `depth_column` already names an
-  existing column on the input.
+- `schema-fill` MUST replace an input column named by `depth_column` with
+  each row's real depth, logging a warning.
 - For each admin-hierarchy column family sharing a level prefix and suffix
   (matched independently against `name_field`'s and `code_field`'s own
   prefixes when given, e.g. every `adm{n}_pcode`, every `adm{n}_name`; or,
@@ -46,7 +46,7 @@ sidebar:
   per-row pin: two rows in the same input file at different real depths are
   each filled relative to their own depth, never a single file-wide level.
 - `schema-fill` MUST NOT touch geometry, and MUST NOT drop or rename any
-  column other than adding `depth_column`.
+  column other than writing `depth_column`.
 
 ## Outputs
 
@@ -65,7 +65,7 @@ sidebar:
 - `step`, if given, MUST be one of `inputs`, `fill`, `outputs`; any other
   value MUST raise `ValueError`.
 - `schema-fill` MAY accept `depth_column`/`--depth-column`, overriding the
-  `adm_lvl` default name for the stamped depth column.
+  `level` default name for the stamped depth column.
 
 ## Examples
 

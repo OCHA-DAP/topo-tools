@@ -1141,7 +1141,7 @@ def test_fill_schema_off_by_default_leaves_output_unchanged(
     output_path = tmp_path / "out.parquet"
     match(admin_inputs, synthetic_overlays, output_path, overwrite=True)
     cols, _ = _columns_and_rows(output_path)
-    assert "adm_lvl" not in cols
+    assert "level" not in cols
 
 
 def test_fill_schema_stamps_depth_and_fills(admin_inputs, synthetic_overlays, tmp_path):
@@ -1150,8 +1150,8 @@ def test_fill_schema_stamps_depth_and_fills(admin_inputs, synthetic_overlays, tm
         admin_inputs, synthetic_overlays, output_path, overwrite=True, fill_schema=True
     )
     cols, rows = _columns_and_rows(output_path)
-    assert "adm_lvl" in cols
-    lvl = cols.index("adm_lvl")
+    assert "level" in cols
+    lvl = cols.index("level")
     name2 = cols.index("adm2_name")
 
     by_level = {r[lvl]: r for r in rows}
@@ -1173,7 +1173,7 @@ def test_cli_fill_schema_flag(admin_inputs, synthetic_overlays, tmp_path):
     )
     assert result.exit_code == 0, result.output
     cols, _ = _columns_and_rows(output_path)
-    assert "adm_lvl" in cols
+    assert "level" in cols
 
 
 def test_fill_schema_without_admin_columns_raises(
@@ -1201,21 +1201,19 @@ def test_fill_depth_column_flag(admin_inputs, synthetic_overlays, tmp_path):
     )
     cols, _ = _columns_and_rows(output_path)
     assert "adm_depth" in cols
-    assert "adm_lvl" not in cols
+    assert "level" not in cols
 
 
-def test_depth_column_collision_raises(synthetic_overlays, tmp_path):
-    rows = [{**row, "adm_lvl": 99} for row in _ADMIN_INPUT_ROWS]
-    path = tmp_path / "collide.parquet"
+def test_existing_depth_column_replaced(synthetic_overlays, tmp_path):
+    stale = 99
+    rows = [{**row, "level": stale} for row in _ADMIN_INPUT_ROWS]
+    path = tmp_path / "stale.parquet"
     _write_admin_synthetic(path, rows)
-    with pytest.raises(ValueError, match=r"adm_lvl.*already exists"):
-        match(
-            path,
-            synthetic_overlays,
-            tmp_path / "out.parquet",
-            overwrite=True,
-            fill_schema=True,
-        )
+    output_path = tmp_path / "out.parquet"
+    match(path, synthetic_overlays, output_path, overwrite=True, fill_schema=True)
+    cols, rows = _columns_and_rows(output_path)
+    assert cols.count("level") == 1
+    assert stale not in {row[cols.index("level")] for row in rows}
 
 
 def test_name_field_code_field_require_fill_schema(
@@ -1247,8 +1245,8 @@ def test_fill_schema_multi_file(synthetic_overlays, tmp_path):
         fill_schema=True,
     )
     cols, rows = _columns_and_rows(output_path)
-    assert "adm_lvl" in cols
-    lvl = cols.index("adm_lvl")
+    assert "level" in cols
+    lvl = cols.index("level")
     assert {r[lvl] for r in rows} == {_LEVEL_1, _LEVEL_2}
 
 

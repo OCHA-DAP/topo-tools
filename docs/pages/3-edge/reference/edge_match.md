@@ -41,7 +41,7 @@ Each input file (or, with `--assign` many, each input polygon) is matched to the
 - `--fill-schema`: Before writing the output, fill each row's empty finer admin columns from its coarser ones and add a column with the row's own admin level. Set the columns with `--name-field` and `--code-field`, and the level column's name with `--depth-column`.
 - `--name-field TEXT`: Name column of each level, with {n} for the level number, e.g. 'adm{n}_name'. Needs `--fill-schema` and `--code-field`. Without both, levels are detected from the data.
 - `--code-field TEXT`: Code column of each level, with {n} for the level number, e.g. 'adm{n}_code'. Needs `--fill-schema` and `--name-field`. Without both, levels are detected from the data.
-- `--depth-column TEXT`: Name of the added column holding each row's own admin level. Needs `--fill-schema`. [default: adm_lvl]
+- `--depth-column TEXT`: Name of the added column holding each row's own admin level. Needs `--fill-schema`. [default: level]
 
 ## Examples
 

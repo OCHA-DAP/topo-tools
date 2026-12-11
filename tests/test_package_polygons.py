@@ -113,7 +113,7 @@ def test_coarser_level_keeps_input_column_order(admin2_input):
     columns = [
         r[0] for r in duckdb.sql(f"DESCRIBE SELECT * FROM '{admin1_out}'").fetchall()
     ]
-    assert columns == ["geometry", "adm1_pcode", "adm1_name"]
+    assert columns == ["geometry", "adm1_pcode", "adm1_name", "level"]
 
 
 def test_finest_level_skipped_when_path_equals_input(tmp_path):
@@ -328,3 +328,28 @@ def test_constant_root_takes_its_own_level_number(tmp_path):
             f"SELECT adm1_pcode FROM '{tmp_path / 'out_1.parquet'}'"
         ).fetchall()
     assert admin1 == [("SN01",)]
+
+
+def _levels(path) -> dict[str, int]:
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        code = "adm2_pcode" if "adm2_pcode" in _describe_columns(path) else "adm1_pcode"
+        return dict(conn.execute(f"SELECT {code}, level FROM '{path}'").fetchall())
+
+
+def test_level_is_own_depth_capped_per_file(tmp_path):
+    undivided = {**_BASE_ROWS[2], "adm2_pcode": "P2", "adm2_name": "Province2"}
+    rows = [{**r, "level": 2} for r in _BASE_ROWS[:2]] + [{**undivided, "level": 1}]
+    path = tmp_path / "filled.parquet"
+    _write_synthetic(path, rows)
+    package_polygons(path, output_path=tmp_path / "out_{n}.parquet", overwrite=True)
+    assert _levels(tmp_path / "out_2.parquet") == {"A1": 2, "A2": 2, "P2": 1}
+    assert _levels(tmp_path / "out_1.parquet") == {"P1": 1, "P2": 1}
+
+
+def test_level_added_when_input_has_none(admin2_input, tmp_path):
+    package_polygons(
+        admin2_input, output_path=tmp_path / "out_{n}.parquet", overwrite=True
+    )
+    assert set(_levels(tmp_path / "out_2.parquet").values()) == {2}
+    assert set(_levels(tmp_path / "out_1.parquet").values()) == {1}

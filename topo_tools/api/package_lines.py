@@ -38,7 +38,7 @@ def package_lines(  # noqa: PLR0913
     name_field: str | None = None,
     code_field: str | None = None,
     *,
-    depth_column: str = "adm_lvl",
+    depth_column: str = "level",
     min_level: int | None = None,
     threads: int | None = None,
     tmp_dir: str | Path | None = None,

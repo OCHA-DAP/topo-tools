@@ -1,5 +1,7 @@
 """Fills NULL adm{n}<suffix> columns down and stamps each row's real depth."""
 
+from logging import getLogger
+
 from duckdb import DuckDBPyConnection
 
 from topo_tools.core.admin_columns import template_families
@@ -9,6 +11,18 @@ from topo_tools.core.schema_map._level_columns import (
     group_families_by_level,
 )
 from topo_tools.core.schema_map._target_schema import TargetSchema
+
+logger = getLogger(__name__)
+
+
+def drop_depth_column(conn: DuckDBPyConnection, table: str, depth_column: str) -> None:
+    """Drop an input column named depth_column, which the fill stamps afresh."""
+    columns = [row[0] for row in conn.execute(f'DESCRIBE "{table}"').fetchall()]
+    if depth_column in columns:
+        logger.warning(
+            "replacing input column %r with each unit's own depth", depth_column
+        )
+        conn.execute(f'ALTER TABLE "{table}" DROP COLUMN "{depth_column}"')
 
 
 def _depth_column_sql(code_columns: dict[int, str], depth_column: str) -> str:

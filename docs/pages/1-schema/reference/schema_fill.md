@@ -15,7 +15,7 @@ topo-tools schema-fill [OPTIONS] INPUT_FILE [OUTPUT_FILE]
 
 ## Description
 
-A row for an admin2 unit in an admin4 file gets its admin2 code and name copied into the admin3 and admin4 columns. A column for the row's own admin level ("adm_lvl") is added first, so filled rows can be told apart. A missing value at a row's own level is left empty.
+A row for an admin2 unit in an admin4 file gets its admin2 code and name copied into the admin3 and admin4 columns. A column for the row's own admin level ("level") is added first, so filled rows can be told apart. A missing value at a row's own level is left empty.
 
 ## Options
 
@@ -26,7 +26,7 @@ A row for an admin2 unit in an admin4 file gets its admin2 code and name copied 
 - `--debug`: Keep intermediate tables, export them to Parquet, and log the time and memory each query takes.
 - `--tmp-dir TEXT`: Folder for the working DuckDB database and intermediate files (default: a new temporary folder, deleted afterwards unless `--debug` is set).
 - `--step [inputs|fill|outputs]`: Run only this step of the tool, for debugging.
-- `--depth-column TEXT`: Name of the added column holding each row's own admin level, taken before filling. [default: adm_lvl]
+- `--depth-column TEXT`: Name of the added column holding each row's own admin level, taken before filling. [default: level]
 
 ## Examples
 

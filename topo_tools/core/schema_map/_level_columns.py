@@ -294,7 +294,7 @@ def root_anchor(
         and len(c) > len(prefix) + len(suffix)
     } - used_anchors
     if all(a.isdigit() for a in used_anchors):
-        # Only a coarser digit can be a root; stray columns like adm_lvl never are.
+        # Only a coarser digit can be a root; a stray depth column never is.
         coarsest = min(int(a) for a in used_anchors)
         candidate_anchors = {
             a for a in candidate_anchors if a.isdigit() and int(a) < coarsest

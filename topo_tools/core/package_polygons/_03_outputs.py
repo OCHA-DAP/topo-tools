@@ -32,14 +32,32 @@ class LevelOutput:
     key_columns: tuple[str, ...] = ()
 
 
-def _export_one(
+def _stamp_depth(
+    conn: DuckDBPyConnection, item: LevelOutput, depth_column: str
+) -> None:
+    """Set depth_column to each unit's own depth capped at the level, n if absent."""
+    columns = [r[0] for r in conn.execute(f'DESCRIBE "{item.table}"').fetchall()]
+    n = item.level
+    if depth_column in columns:
+        depth = f'TRY_CAST("{depth_column}" AS INTEGER)'
+        select = f'* REPLACE (least(coalesce({depth}, {n}), {n}) AS "{depth_column}")'
+    else:
+        select = f'*, {n} AS "{depth_column}"'
+    conn.execute(
+        f'CREATE OR REPLACE TABLE "{item.table}" AS SELECT {select} FROM "{item.table}"'
+    )
+
+
+def _export_one(  # noqa: PLR0913
     conn: DuckDBPyConnection,
     name: str,
     item: LevelOutput,
     renames: dict[str, str] | None,
     *,
+    depth_column: str,
     check_topology: bool,
 ) -> None:
+    _stamp_depth(conn, item, depth_column)
     issues_table = f"{name}_03_{item.level}"
     invalid_table = f"{issues_table}_invalid"
     if check_topology:
@@ -100,13 +118,21 @@ def main(  # noqa: PLR0913
     items: list[LevelOutput],
     *,
     renames: dict[str, str] | None = None,
+    depth_column: str = "level",
     check_topology: bool = True,
     debug: bool = False,
 ) -> None:
     """Export every level with a non-None dest; drop intermediates unless debug."""
     for item in items:
         if item.dest is not None:
-            _export_one(conn, name, item, renames, check_topology=check_topology)
+            _export_one(
+                conn,
+                name,
+                item,
+                renames,
+                depth_column=depth_column,
+                check_topology=check_topology,
+            )
 
     if not debug:
         for item in items:

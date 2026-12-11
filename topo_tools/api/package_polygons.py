@@ -140,6 +140,7 @@ def package_polygons(  # noqa: PLR0913
     *,
     output_columns: dict[str, str] | None = None,
     aggregations: dict[str, str] | None = None,
+    depth_column: str = "level",
     min_level: int | None = None,
     threads: int | None = None,
     tmp_dir: str | Path | None = None,
@@ -154,6 +155,7 @@ def package_polygons(  # noqa: PLR0913
     With no name_field/code_field, levels and their columns are
     auto-detected structurally from the input's own data. output_columns maps
     {n}-templated or literal column names to their names in every written level.
+    Each level-n output gets depth_column as each unit's own depth capped at n.
     """
     if step is not None and step not in _STEP_ORDER:
         msg = f"step must be one of {_STEP_ORDER}, got {step!r}"
@@ -193,9 +195,19 @@ def package_polygons(  # noqa: PLR0913
                     overwrite=overwrite,
                     min_level=min_level,
                 )
-                dissolve_stage.main(
-                    conn, name, levels, schema, aggregations=aggregations
-                )
+                columns = conn.execute(f'DESCRIBE "{name}_01"').fetchall()
+                if depth_column in {c[0] for c in columns}:
+                    logger.warning(
+                        "replacing input column %r with each unit's own depth",
+                        depth_column,
+                    )
+                    conn.execute(f"""--sql
+                        ALTER TABLE "{name}_01" ALTER "{depth_column}"
+                        TYPE INTEGER USING TRY_CAST("{depth_column}" AS INTEGER)
+                    """)
+                # A coarser unit's own depth is its rows' shallowest.
+                depth_agg = {depth_column: "min"} | (aggregations or {})
+                dissolve_stage.main(conn, name, levels, schema, aggregations=depth_agg)
             elif s == "outputs":
                 if plan is None:
                     _schema, _levels, plan = _load_plan(
@@ -213,6 +225,7 @@ def package_polygons(  # noqa: PLR0913
                     name,
                     plan,
                     renames=output_columns,
+                    depth_column=depth_column,
                     check_topology=check_topology,
                     debug=debug,
                 )
