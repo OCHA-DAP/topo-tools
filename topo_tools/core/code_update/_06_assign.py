@@ -253,6 +253,7 @@ def main(  # noqa: C901, PLR0913, PLR0915
         for cluster_id, c in clusters.items()
         if prev_level is None
         and c["a"]
+        and c["b"]
         and old_code_by_fid[c["a"][0]] == fmt.root_code
         and new_own_by_fid.get(c["b"][0], (None,))[0] in subdivided
     }

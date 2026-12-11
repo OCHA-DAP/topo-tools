@@ -738,6 +738,50 @@ def test_undivided_admin1_repeating_the_root_keeps_it(tmp_path):
     assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [("XX", "XX")]
 
 
+def test_removed_admin1_repeating_the_root_is_retired(tmp_path):
+    """A removed admin1 repeating admin0 is retired without a crash."""
+    old_path, new_path = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    _write_synthetic(
+        old_path,
+        [
+            {
+                "adm1_code": "XX",
+                "adm1_name": "Area",
+                "adm2_code": "XX",
+                "adm2_name": "Area",
+                "wkt": _square(0, 0),
+            }
+        ],
+    )
+    _write_synthetic(
+        new_path,
+        [
+            {
+                "adm1_code": "1",
+                "adm1_name": "Else",
+                "adm2_code": "1",
+                "adm2_name": "Else",
+                "wkt": _square(5, 5),
+            }
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path,
+        new_path,
+        output_path,
+        tmp_path / "changelog.csv",
+        root_code="XX",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES_AB,
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [
+        ("XX.001", "XX.001")
+    ]
+
+
 def test_code_under_two_parents_is_retained(tmp_path):
     """An OLD code repeated under two parents keeps its code."""
     rows = [
