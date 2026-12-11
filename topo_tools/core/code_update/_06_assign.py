@@ -96,6 +96,24 @@ def _identities(
     return {fid: (code, unit_name) for fid, code, unit_name in rows}
 
 
+def _subdivided_codes(
+    conn: DuckDBPyConnection, table: str, side: SideLevels, level: int
+) -> set:
+    """Level codes with a next-level unit that isn't a filled-down copy of them."""
+    if level + 1 not in side.columns:
+        return set()
+    code, child = side.columns[level], side.columns[level + 1]
+    differs = f'"{child}" IS DISTINCT FROM "{code}"'
+    name, child_name = side.names.get(level), side.names.get(level + 1)
+    if name and child_name:
+        differs += f' OR "{child_name}" IS DISTINCT FROM "{name}"'
+    rows = conn.execute(f"""--sql
+        SELECT DISTINCT "{code}" FROM "{table}"
+        WHERE "{child}" IS NOT NULL AND ({differs})
+    """).fetchall()
+    return {r[0] for r in rows}
+
+
 def _reduce_match_methods(
     pairs: list[tuple[int, int]], lookup: dict[tuple[int, int], str]
 ) -> str | None:
@@ -220,16 +238,23 @@ def main(  # noqa: C901, PLR0913, PLR0915
 
     def retained_code(a_fid: int, b_fid: int) -> str:
         old_code, parent = old_code_by_fid[a_fid], new_parent_code(b_fid)
-        # An undivided unit repeats its parent's code at every finer level.
-        if old_code == old_parent_by_fid.get(a_fid):
+        # An undivided unit repeats its parent's code (the root's at level 1).
+        if old_code == old_parent_by_fid.get(a_fid) or (
+            prev_level is None and old_code == fmt.root_code
+        ):
             return parent
         return rewrite_child_code(old_code, parent, fmt)
 
-    # A level 1 code repeating the root (XAP for admin0 XAP) gets a numbered one.
+    # A level 1 code repeating the root (XAP for admin0 XAP) gets a numbered one
+    # once its NEW unit is subdivided.
+    subdivided = _subdivided_codes(conn, f"{name}_b_01", side_b, n)
     root_coded = {
         cluster_id
         for cluster_id, c in clusters.items()
-        if prev_level is None and c["a"] and old_code_by_fid[c["a"][0]] == fmt.root_code
+        if prev_level is None
+        and c["a"]
+        and old_code_by_fid[c["a"][0]] == fmt.root_code
+        and new_own_by_fid.get(c["b"][0], (None,))[0] in subdivided
     }
     # A code kept as-is wins; a rewritten one that repeats any OLD code or an
     # earlier rewrite (a unit moved under a new parent) gets a new code.

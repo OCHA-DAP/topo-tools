@@ -8,6 +8,7 @@ from topo_tools.core.code import (
     TABLE_COPY_OPTS,
     CodeFormat,
     parent_prefix,
+    parse_code,
     write_root_code,
 )
 from topo_tools.core.code_update._02_levels import SideLevels
@@ -26,6 +27,9 @@ def _flag_overflow(changelog: list[ChangeRow], fmt: CodeFormat) -> None:
     by_parent: dict[tuple[int, str], list[ChangeRow]] = {}
     for row in changelog:
         if row.code_outcome not in ("new", "retained") or row.new_code is None:
+            continue
+        # A repeated parent code (an undivided unit) numbers no child.
+        if len(parse_code(row.new_code, fmt)) != row.level + 1:
             continue
         parent_code = parent_prefix(row.new_code, fmt)
         by_parent.setdefault((row.level, parent_code), []).append(row)

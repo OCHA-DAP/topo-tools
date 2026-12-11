@@ -708,6 +708,36 @@ def test_admin1_repeating_the_root_gets_a_numbered_code(tmp_path):
     ]
 
 
+def test_undivided_admin1_repeating_the_root_keeps_it(tmp_path):
+    """An undivided admin1 repeating admin0 (XX at every level) stays XX."""
+    old_path = tmp_path / "old.parquet"
+    _write_synthetic(
+        old_path,
+        [
+            {
+                "adm1_code": "XX",
+                "adm1_name": "Area",
+                "adm2_code": "XX",
+                "adm2_name": "Area",
+                "wkt": _square(0, 0),
+            }
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path,
+        old_path,
+        output_path,
+        tmp_path / "changelog.csv",
+        root_code="XX",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES_AB,
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [("XX", "XX")]
+
+
 def test_code_under_two_parents_is_retained(tmp_path):
     """An OLD code repeated under two parents keeps its code."""
     rows = [
