@@ -41,6 +41,8 @@ _COPY_OPTIONS = (
     "FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2'"
 )
 _MIN_SHARE = 0.2
+_SPLIT_CODE_SHARE = 0.1
+_MIN_PIECE = 0.01
 _MIN_SUBDIVISIONS = 2
 _LEVEL_FILE = re.compile(r"_admin(\d+)\.parquet$")
 _STAGE_DIR = re.compile(r"0[1-6]_")
@@ -167,18 +169,55 @@ def _folders(
     return folders
 
 
+def _split_codes(con: duckdb.DuckDBPyConnection, iso3: str, finest: int) -> set[str]:
+    """Other codes with a source unit holding _SPLIT_CODE_SHARE on each side."""
+    rows = con.execute(f"""
+        WITH sh AS (
+            SELECT rid, code, sum(share) AS s FROM ov_{finest}
+            JOIN replaced USING (adm1_pcode) GROUP BY rid, code)
+        SELECT DISTINCT a.code FROM sh a JOIN sh b USING (rid)
+        WHERE a.code <> b.code AND lower(a.code) <> {_sql_str(iso3)}
+            AND a.s >= {_SPLIT_CODE_SHARE} AND b.s >= {_SPLIT_CODE_SHARE}
+    """).fetchall()
+    return {code for (code,) in rows}
+
+
 def _assign(
-    con: duckdb.DuckDBPyConnection, folders: dict[str, list[str]], new: list[Path]
+    con: duckdb.DuckDBPyConnection,
+    folders: dict[str, list[str]],
+    new: list[Path],
+    *,
+    iso3: str,
+    finest: int,
 ) -> None:
-    """Table to_k: each source unit's rid and the folders holding enough of it."""
+    """Table to_k: each source unit in the run and the folders it goes to.
+
+    A unit is in the run when _MIN_SHARE of it lies in replaced units.
+    """
     pairs = [(code, adm1) for code, units in folders.items() for adm1 in units]
     con.execute("CREATE TABLE replaced (code VARCHAR, adm1_pcode VARCHAR)")
     con.executemany("INSERT INTO replaced VALUES (?, ?)", pairs)
+    split = _split_codes(con, iso3, finest)
+    for code in sorted(folders):
+        if code.lower() != iso3:
+            mode = "split at the line" if code in split else "edge-matched"
+            log.info("%s: source units crossing its line are %s", code, mode)
     for k, path in enumerate(new):
+        # A unit goes to its largest side, and to every side over _MIN_PIECE where
+        # either side is a split code.
         con.execute(f"""
             CREATE TABLE to_{k} AS
-            SELECT rid, code FROM ov_{k} JOIN replaced USING (adm1_pcode)
-            GROUP BY rid, code HAVING sum(share) >= {_MIN_SHARE}
+            WITH sh AS (
+                SELECT rid, code, sum(share) AS s FROM ov_{k}
+                JOIN replaced USING (adm1_pcode) GROUP BY rid, code),
+            ranked AS (
+                SELECT *, arg_max(code, s) OVER (PARTITION BY rid) AS top FROM sh
+                WHERE rid IN (SELECT rid FROM sh GROUP BY rid
+                              HAVING sum(s) >= {_MIN_SHARE}))
+            SELECT rid, code FROM ranked
+            WHERE code = top OR (s >= {_MIN_PIECE}
+                AND (code IN ({_sql_list(sorted(split))})
+                     OR top IN ({_sql_list(sorted(split))})))
         """)
         left = con.execute(f"""
             SELECT coalesce(o.adm1_pcode, 'nothing'), count(*) FROM n_{k} n
@@ -317,7 +356,7 @@ def split(
         log.info("Subdivided by the source; list units to update with --replace:")
         _report(con, subdivided, finest)
     folders = _folders(con, iso3, replace)
-    _assign(con, folders, new)
+    _assign(con, folders, new, iso3=iso3, finest=finest)
     if write:
         for code, replaced in folders.items():
             _write_folder(
