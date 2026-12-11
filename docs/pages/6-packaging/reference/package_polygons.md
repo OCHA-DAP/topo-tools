@@ -24,6 +24,7 @@ Units are dissolved by their code at every admin level found in the file. OUTPUT
 - `--code-field TEXT`: Code column of each level, with {n} for the level number, e.g. 'adm{n}_code'. Give it with `--name-field`. Without both, levels are detected from the data.
 - `--output-column TEXT`: Rename a column in every output, as 'from=to'. Use {n} on both sides for each level's column, e.g. 'adm{n}_code=adm{n}_pcode'. Numbered siblings follow unless renamed on their own. Repeat for more columns.
 - `--aggregation TEXT`: How to combine a column whose values differ inside one unit, as 'column=function', where function is sum, min, max, avg or first. By default numbers are summed and other columns dropped. Repeat for more columns.
+- `--depth-column TEXT`: Column holding each unit's own admin level, capped at the level of the file it's written to. [default: level]
 - `--overwrite BOOLEAN`: Replace output files that already exist. Pass `--overwrite=false` to stop with an error instead. [default: True]
 - `--threads INTEGER`: Number of threads DuckDB uses (default: all CPU cores).
 - `--debug`: Keep intermediate tables, export them to Parquet, and log the time and memory each query takes.

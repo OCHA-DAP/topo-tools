@@ -37,6 +37,10 @@ sidebar:
 ## Outputs
 
 - `package-polygons` MUST produce one output file per detected level.
+- Each level-n output MUST carry `depth_column` (`level` by default) as
+  each unit's own depth capped at n: `least(min(input depth), n)`, or n
+  when the input has no such column. An input column of that name MUST be
+  replaced, logging a warning.
 - Each level's output MUST pass the coverage check
   (no overlap or micro-polygon; a gap at or below `SNAP_TOLERANCE` blocks
   export, a wider one does not). Micro-polygons are merged on input, and their `micro-polygon` rows go in the

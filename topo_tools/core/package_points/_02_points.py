@@ -113,13 +113,27 @@ def main(  # noqa: PLR0913
     """Dissolve `{name}_01` per level and union its label points into `{name}_02`.
 
     A None `schema` triggers structural auto-detection of each level's columns.
+    A row whose input depth_column is below n gets no level-n point.
     """
     table_in = f"{name}_01"
+    depths = f"{name}_02_depth"
     columns = [row[0] for row in conn.execute(f'DESCRIBE "{table_in}"').fetchall()]
-    if depth_column in columns:
-        # Each point is stamped with the level it labels, like package-lines.
-        logger.info("package-points: replacing input column %r", depth_column)
+    has_depth = depth_column in columns
+    if has_depth:
+        logger.warning(
+            "replacing input column %r with each unit's own depth", depth_column
+        )
+        conn.execute(f"""--sql
+            CREATE OR REPLACE TABLE "{depths}" AS
+            SELECT fid, TRY_CAST("{depth_column}" AS INTEGER) AS depth
+            FROM "{table_in}"
+        """)
         conn.execute(f'ALTER TABLE "{table_in}" DROP "{depth_column}"')
+    else:
+        logger.info(
+            "no input column %r: units filled down from a coarser level get points too",
+            depth_column,
+        )
 
     level_columns: dict[int, LevelColumns] | None = None
     if schema is None:
@@ -151,18 +165,31 @@ def main(  # noqa: PLR0913
         if schema is None and group_by:
             verify_functional_cluster(conn, table_in, group_by[0], group_by)
 
+        source = table_in
+        if has_depth:
+            # A unit filled down from a coarser level is labelled there only.
+            source = f"{name}_02_src{n}"
+            conn.execute(f"""--sql
+                CREATE OR REPLACE TABLE "{source}" AS
+                SELECT * FROM "{table_in}" WHERE fid IN (
+                    SELECT fid FROM "{depths}" WHERE depth IS NULL OR depth >= {n}
+                )
+            """)
+
         # Points carry only their own level's identity; metadata stays on polygons.
         keep = {*group_by, *own, "fid", "geom"}
         dissolved = f"{name}_02_tmp{n}"
         dissolve_stage.main(
             conn,
-            table_in,
+            source,
             dissolved,
             group_by=group_by,
             exclude=[c for c in columns if c not in keep],
             target_schema=schema,
         )
-        _check_row_count(conn, dissolved, table_in, group_by)
+        _check_row_count(conn, dissolved, source, group_by)
+        if source != table_in:
+            conn.execute(f'DROP TABLE IF EXISTS "{source}"')
 
         dissolved_columns = {
             r[0] for r in conn.execute(f'DESCRIBE "{dissolved}"').fetchall()
@@ -194,3 +221,4 @@ def main(  # noqa: PLR0913
     conn.execute(f'CREATE OR REPLACE TABLE "{name}_02" AS {union_sql}')
     for t in point_tables:
         conn.execute(f'DROP TABLE IF EXISTS "{t}"')
+    conn.execute(f'DROP TABLE IF EXISTS "{depths}"')

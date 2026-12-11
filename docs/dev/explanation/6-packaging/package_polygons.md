@@ -87,8 +87,8 @@ with input size times detected-level count, not with each level's own
 shrinking output size: a caller with many detected levels on a large input
 pays for a full-table dissolve pass per level.
 
-**Real-data note: an input column named like `depth_column`.** HDX COD-AB
-layers and `schema-fill` output already carry a `level` column.
-`package-polygons` never stamps a depth column and carries the input's
-through; `package-points` replaces it with each point's own level, and
-`package-lines` writes only its own columns, so neither collides.
+**Real-data note: an input `level` column.** HDX COD-AB layers and
+`schema-fill` output carry a `level` column holding each row's real depth.
+`package-polygons` dissolves it with `min` and writes `least(depth, n)` in
+each level-n file, so an undivided adm2 unit reads 2 in the adm3 file and
+every unit reads 2 in the adm2 file.

@@ -32,8 +32,8 @@ sidebar:
   row with the deepest level whose *original* (pre-fill) code column was
   non-NULL. This is the only signal distinguishing a genuine leaf-level
   row from a coarser row whose deeper columns were only ever filled down.
-- `schema-fill` MUST raise `ValueError` if `depth_column` already names an
-  existing column on the input.
+- `schema-fill` MUST replace an input column named by `depth_column` with
+  each row's real depth, logging a warning.
 - For each admin-hierarchy column family sharing a level prefix and suffix
   (matched independently against `name_field`'s and `code_field`'s own
   prefixes when given, e.g. every `adm{n}_pcode`, every `adm{n}_name`; or,

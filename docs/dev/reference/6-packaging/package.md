@@ -91,9 +91,8 @@ sidebar:
 - `output_columns` (CLI: repeated `--output-column`) MUST be passed
   through to `package-polygons` only; `package-points` and `package-lines` write
   generic per-role columns, not template-named ones.
-- `package` MUST NOT expose `depth_column`: `package-points` and
-  `package-lines` each run with their own default (`level`), replacing an
-  input column of the same name.
+- `depth_column` (CLI: `--depth-column`, default `level`) MUST be passed
+  to `package-polygons`, `package-points` and `package-lines`.
 
 ## Examples
 

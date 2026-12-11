@@ -32,11 +32,7 @@ def apply_optional_fill(  # noqa: PLR0913
     if not requested:
         return
 
-    columns = [row[0] for row in conn.execute(f'DESCRIBE "{table}"').fetchall()]
-    if depth_column in columns:
-        msg = f"depth_column {depth_column!r} already exists on {table!r}"
-        raise ValueError(msg)
-
+    fill_stage.drop_depth_column(conn, table, depth_column)
     schema = resolve_explicit_target_schema(name_field, code_field)
     levels = (
         detect_levels(conn, table, schema)

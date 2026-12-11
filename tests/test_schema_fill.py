@@ -495,12 +495,23 @@ def test_per_row_depth_scoping(tmp_path):
     ]
 
 
-def test_depth_column_collision_raises(tmp_path):
-    rows = [{**row, "level": 1} for row in _LEAF_ROWS]
-    path = tmp_path / "collision.parquet"
-    _write_synthetic(path, rows)
-    with pytest.raises(ValueError, match=r"level.*already exists"):
-        fill(path, overwrite=True)
+def test_existing_depth_column_replaced(tmp_path):
+    plain = tmp_path / "plain.parquet"
+    _write_synthetic(plain, _LEAF_ROWS)
+    stale = tmp_path / "stale.parquet"
+    _write_synthetic(stale, [{**row, "level": 99} for row in _LEAF_ROWS])
+    outputs = []
+    for path in (plain, stale):
+        output_path = path.with_stem(path.stem + "_out")
+        fill(path, output_path=output_path, overwrite=True)
+        with duckdb.connect() as conn:
+            conn.execute("LOAD spatial")
+            outputs.append(
+                conn.execute(
+                    f"SELECT level FROM '{output_path}' ORDER BY ALL"
+                ).fetchall()
+            )
+    assert outputs[1] == outputs[0]
 
 
 def test_cli_default_naming(leaf_input, tmp_path):

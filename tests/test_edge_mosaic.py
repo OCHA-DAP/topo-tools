@@ -1341,18 +1341,16 @@ def test_fill_depth_column_flag(admin_inputs, synthetic_overlays, tmp_path):
     assert "level" not in cols
 
 
-def test_depth_column_collision_raises(synthetic_overlays, tmp_path):
-    rows = [{**row, "level": 99} for row in _ADMIN_INPUT_ROWS]
-    path = tmp_path / "collide.parquet"
+def test_existing_depth_column_replaced(synthetic_overlays, tmp_path):
+    stale = 99
+    rows = [{**row, "level": stale} for row in _ADMIN_INPUT_ROWS]
+    path = tmp_path / "stale.parquet"
     _write_admin_synthetic(path, rows)
-    with pytest.raises(ValueError, match=r"level.*already exists"):
-        mosaic(
-            path,
-            synthetic_overlays,
-            tmp_path / "out.parquet",
-            overwrite=True,
-            fill_schema=True,
-        )
+    output_path = tmp_path / "out.parquet"
+    mosaic(path, synthetic_overlays, output_path, overwrite=True, fill_schema=True)
+    cols, rows = _columns_and_rows(output_path)
+    assert cols.count("level") == 1
+    assert stale not in {row[cols.index("level")] for row in rows}
 
 
 def test_name_field_code_field_require_fill_schema(

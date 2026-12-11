@@ -405,6 +405,21 @@ def test_existing_depth_column_replaced(tmp_path):
     assert rows == [("A1", 2), ("A2", 2), ("B1", 2), ("P1", 1), ("P2", 1)]
 
 
+def test_filled_down_unit_gets_no_finer_point(tmp_path):
+    undivided = {**_ROWS[2], "adm2_pcode": "P2", "adm2_name": "Province2"}
+    rows = [{**r, "level": 2} for r in _ROWS[:2]] + [{**undivided, "level": 1}]
+    input_path = tmp_path / "filled.parquet"
+    output_path = tmp_path / "points.parquet"
+    _write_synthetic(input_path, rows)
+    package_points(input_path, output_path)
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        rows = conn.execute(
+            f"SELECT pcode, level FROM '{output_path}' ORDER BY level, pcode"
+        ).fetchall()
+    assert rows == [("P1", 1), ("P2", 1), ("A1", 2), ("A2", 2)]
+
+
 def test_step_reuse(admin2_input, tmp_path):
     output_path = tmp_path / "points.parquet"
     work_dir = tmp_path / "work"

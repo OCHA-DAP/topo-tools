@@ -79,6 +79,7 @@ def fill(  # noqa: PLR0913
             if s == "inputs":
                 inputs.main(conn, name, input_path, schema)
             elif s == "fill":
+                fill_stage.drop_depth_column(conn, f"{name}_01", depth_column)
                 levels = (
                     detect_levels(conn, f"{name}_01", schema)
                     if schema is not None

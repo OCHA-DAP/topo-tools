@@ -99,7 +99,9 @@ cores:
 
 **`depth_column` on the input.** Files run through `schema-fill`, and HDX
 COD-AB layers, already carry a `level` column holding each row's real
-depth. `_02_points.py` drops it before dissolving
-and stamps each point with the level it labels, the same way
-`package-lines` stamps each segment's coarsest level, logging the
-replacement.
+depth. `_02_points.py` keeps each row's value aside, drops the column
+before dissolving, and leaves out of each level-n dissolve the rows whose
+depth is below n, so a unit filled down from a coarser level gets a point
+at its own level only. Each point is stamped with the level it labels, the
+same way `package-lines` stamps each segment's coarsest level, logging a
+warning for the replacement.
