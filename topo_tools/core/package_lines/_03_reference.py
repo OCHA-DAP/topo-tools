@@ -17,7 +17,7 @@ def _columns(conn: DuckDBPyConnection, table: str) -> list[str]:
 
 
 def _drop(conn: DuckDBPyConnection, name: str) -> None:
-    for n in range(1, 8):
+    for n in range(1, 9):
         conn.execute(f'DROP TABLE IF EXISTS "{name}_03_tmp{n}"')
 
 
@@ -78,23 +78,29 @@ def main(  # noqa: PLR0915
     """)
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{rows}" AS
-        SELECT *, {no_b} AS exterior,
-               "{depth_column}" IS NOT DISTINCT FROM (
-                   SELECT min("{depth_column}") FROM "{table_in}" WHERE NOT ({no_b})
-               ) AS shared,
-               {bbox_columns_sql("geom")}
-        FROM (SELECT row_number() OVER () AS tid, * FROM "{table_in}")
+        SELECT *, {bbox_columns_sql("geom")} FROM (
+            SELECT *, {no_b} AS exterior,
+                   "{depth_column}" IS NOT DISTINCT FROM (
+                       SELECT min("{depth_column}") FROM "{table_in}" WHERE NOT ({no_b})
+                   ) AS shared
+            FROM (SELECT row_number() OVER () AS tid, * FROM "{table_in}")
+        )
+    """)
+    buffers = f"{name}_03_tmp8"
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{buffers}" AS
+        SELECT tid, ST_Buffer(geom, {tol}) AS buf FROM "{rows}" WHERE exterior OR shared
     """)
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{matches}" AS
         SELECT row_number() OVER (ORDER BY t.tid, p.rid, ST_AsWKB(p.g)) AS mid,
                t.tid, t.exterior, p.*
         FROM "{rows}" t
+        JOIN "{buffers}" u USING (tid)
         JOIN "{parts}" p
           ON p.xmin <= t.xmax AND p.xmax >= t.xmin
          AND p.ymin <= t.ymax AND p.ymax >= t.ymin
-        WHERE (t.exterior OR t.shared)
-          AND ST_Length(ST_Difference(p.g, ST_Buffer(t.geom, {tol}))) <= {tol} AND (
+        WHERE ST_Length(ST_Difference(p.g, u.buf)) <= {tol} AND (
             (t.exterior AND (p.{ac} = t.{ac} OR p.{bc} = t.{ac}))
             OR (p.{ac} = t.{ac} AND p.{bc} = t.{bc})
             OR (p.{ac} = t.{bc} AND p.{bc} = t.{ac})
@@ -105,6 +111,8 @@ def main(  # noqa: PLR0915
         DELETE FROM "{matches}" q WHERE EXISTS (
             SELECT 1 FROM "{matches}" p
             WHERE p.tid = q.tid AND p.mid < q.mid
+              AND p.xmin <= q.xmax AND p.xmax >= q.xmin
+              AND p.ymin <= q.ymax AND p.ymax >= q.ymin
               AND ST_Length(ST_Difference(q.g, ST_Buffer(p.g, {tol}))) <= {tol}
         )
     """)
