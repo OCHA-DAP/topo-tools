@@ -17,10 +17,11 @@ split reads 02_working/_split/{iso3}/ (00a_old/ from fetch_reference.py, 00b_new
 the converted source, metadata.json). The source replaces all of {iso3}. Another
 adm0 code is updated only in the admin1 units listed in --replace, the rest kept;
 without --write, split lists every other code the source subdivides. --write gives
-each updated code 02_working/{code}/{code_version}/ with its 00a_old/ rows, its
-source units in 00b_new/, kept.json and metadata.json. A source unit goes whole to
-the code holding most of it, unless a line cuts off 10% of its --admin1-field
-state: then it goes to every code holding at least 1% of it. outline writes
+each updated code 02_working/{code}/{code_version}/ with its 00a_old/ rows and
+the level-0 lines touching it, its source units in 00b_new/, kept.json and
+metadata.json. A source unit goes whole to the code holding most of it, unless a
+line cuts off 10% of its --admin1-field state: then it goes to every code
+holding at least 1% of it. outline writes
 03_edge_matching/{loc}_admin0.parquet from the replaced units. append writes the
 stage 3 output plus the kept units, at full depth, to {file stem}_snapshot.parquet.
 """
@@ -287,6 +288,14 @@ def _write_folder(  # noqa: PLR0913
             COPY (FROM read_parquet({_sql_str(path)})
                   WHERE adm0_pcode = {_sql_str(code)})
             TO {_sql_str(dst)} ({_COPY_OPTIONS})
+        """)
+    lines = levels[1].parent / f"{iso3}_adminlines.parquet"
+    if lines.exists():
+        con.execute(f"""
+            COPY (FROM read_parquet({_sql_str(lines)})
+                  WHERE level = 0 AND {_sql_str(code)} IN (a_pcode, b_pcode))
+            TO {_sql_str(root / "00a_old" / f"{loc}_adminlines.parquet")}
+            ({_COPY_OPTIONS})
         """)
     for k, path in enumerate(new):
         dst = root / "00b_new" / path.name

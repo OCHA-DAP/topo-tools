@@ -15,7 +15,7 @@ Standalone (PEP 723) script, run with uv:
     uv run <skill-dir>/scripts/fetch_reference.py <iso3>
 
 Reads the `.gdb` resource of the `cod-ab-{iso3}` dataset on HDX, writes each of
-its `{iso3}_admin{n}` layers (admin0 included) to
+its `{iso3}_admin{n}` layers (admin0 included) and its `{iso3}_adminlines` layer to
 02_working/_split/{iso3}/00a_old/, and prints the old/new version numbers.
 With no dataset there, prints ref_version=none version=v01 and exits cleanly.
 """
@@ -173,9 +173,12 @@ def main() -> None:
 
         old_dir = args.working_dir / "_split" / iso3 / "00a_old"
         log.info("Old -> %s/", old_dir)
-        for layer in layers:
+        lines = [
+            layer for layer in get_layers(gdb) if layer.lower() == f"{iso3}_adminlines"
+        ]
+        for layer in layers + lines:
             (old_dir / f"{layer}.parquet").unlink(missing_ok=True)
-        to_parquet(gdb, old_dir, layers=layers)
+        to_parquet(gdb, old_dir, layers=layers + lines)
 
     log.info("ref_version=%s version=%s", ref_version, new_version)
 
