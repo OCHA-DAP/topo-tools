@@ -121,6 +121,10 @@ parent codes:
 - A new unit whose NEW code equals its NEW parent's code (a level filled
   down, as `schema-fill` writes) MUST take its parent's new code instead
   of a number (`XJK.005` at admin1 and admin2).
+- An OLD level 1 code equal to the root code (`XAP` under admin0 `XAP`)
+  MUST keep it while its NEW unit has no level 2 units of its own, and
+  MUST get the next numbered code (`XAP.001`) once it has, with the OLD
+  code in the changelog.
 - Without a delimiter, when the next number above the parent's highest
   code doesn't fit the level's width, new codes MUST continue above its
   highest code below the top 10% of the range (`90` at width 2, `900` at
