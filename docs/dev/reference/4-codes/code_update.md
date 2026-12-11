@@ -103,7 +103,7 @@ parent codes:
 
 | `relationship_class` | outcome |
 |---|---|
-| `unchanged`, `renamed` | code retained: `rewrite_child_code()` reattaches the OLD code's own tail onto the unit's (possibly new) parent prefix |
+| `unchanged`, `renamed` | code kept: the unit's own last part goes after its parent's current code (`XJK.002.001` stays `XJK.002.001` under `XJK.002`). A unit that reuses its parent's code because it isn't subdivided (`XJK.004` at admin1 and admin2) keeps reusing it. |
 | `modified` | without a delimiter, code retained as for `unchanged`; with one, as for `relocated` |
 | `relocated` | new code assigned under the re-derived parent; `predecessor_code` is the one linked OLD code |
 | `created` | new code assigned; `predecessor_code` is `NULL` |

@@ -108,6 +108,22 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      in `00_shared/`, never proposing one. Convert any other format with
      `uv run <skill-dir>/scripts/convert.py to-parquet {file} 00_shared/`,
      and delete the original once it converts cleanly.
+
+     A previous release can hold several adm0 codes: Pakistan's holds PAK
+     and XJK (Jammu and Kashmir). Once the new source is converted and
+     `00a_old/` holds the previous release, run
+     `uv run <skill-dir>/scripts/locations.py split {iso3} {version} 02_working/{iso3}/{version}/00b_new/*.parquet`.
+     For each adm0 code the new source covers, it lists the admin1 units
+     the source replaces and the ones it doesn't cover, which are copied
+     unchanged from the previous release.
+
+     - One code listed and nothing copied: rerun with `--write` without
+       asking.
+     - Otherwise: show the list, then rerun with `--write` once the user
+       confirms.
+
+     `--write` creates one folder per code, such as `02_working/pak/v02/`
+     and `02_working/xjk/v02/`. Run the stages in each folder separately.
    - `01_inputs/` is empty and `02_working/` has no country folders: ask
      the user which country to start, or point them to `01_inputs/`.
    - `01_inputs/` is empty and exactly one country folder exists: ask the
@@ -115,7 +131,8 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    - `01_inputs/` is empty and multiple country folders exist: ask which
      one to work on.
 
-   Set `{iso3}` to the lowercase ISO3 code and `{version}` to the
+   Set `{iso3}` to the lowercase adm0 code of the folder being processed
+   (the country's ISO3 code, or a code such as `xjk`) and `{version}` to the
    confirmed `vNN` for the rest of this skill. `00a_old/` is absent when
    there's no previous version.
 4. Check `02_working/{iso3}/{version}/` for stage folders (`01_schema/`
@@ -145,8 +162,8 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    file/layer, report feature count, column names, and a few sample
    p-code/name values via DuckDB. Use the deepest file/layer as the base,
    the only one carried past stage 1 (every ancestor level is derived from it by
-   dissolve in stage 6), and the country's ISO3 code as stage 4's
-   `--root-code`. State both before continuing, with the base's name, feature count, and why it qualifies,
+   dissolve in stage 6), and the folder's adm0 code in capitals (`PAK`,
+   `XJK`) as stage 4's `--root-code`. State both before continuing, with the base's name, feature count, and why it qualifies,
    plus each level's concept name (Province, District, ...) suggested
    from the source's layer or column names, recorded as `admin_names`
    (`{"1": "Province", ...}`) in `metadata.json`, plus each name column's
@@ -225,6 +242,14 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    review. Never trace a fill from OpenStreetMap, whose licence is
    incompatible with CC BY-IGO.
 3. [Edge matching](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/3-edge/how-to.md)
+
+   When `02_working/{iso3}/{version}/carried.json` lists admin1 codes, the
+   source replaces only part of this adm0 code. Write the reference admin0
+   with `uv run <skill-dir>/scripts/locations.py outline {iso3} {version}`,
+   the outline of the units the source replaces, instead of taking one as
+   below. After `edge-match`, add the copied units to its output with
+   `uv run <skill-dir>/scripts/locations.py append {output} {iso3} {version} --code-field {code column template, e.g. adm{n}_code}`
+   before measuring dropped units.
 
    Take the reference admin0 from the admin0 file in `00_shared/` (ask
    which when there are several), which may cover many countries, else
