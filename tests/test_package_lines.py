@@ -1214,3 +1214,14 @@ def test_reference_ring_cuts_keep_the_whole_ring(tmp_path, case, expected):
         """).fetchall()[0][0]
     assert outline == expected
     assert same
+
+
+def test_reference_columns_named_like_internal_ones_pass_through(tmp_path):
+    rows = [r | {"tid": 7, "n": r["line_code"]} for r in _reference_rows()]
+    output_path = _run_with_reference(tmp_path, rows)
+    with duckdb.connect() as conn:
+        got = conn.execute(f"""
+            SELECT DISTINCT a_pcode, line_code, tid, n FROM '{output_path}'
+            WHERE level <= 0 ORDER BY ALL
+        """).fetchall()
+    assert got == [("GMB", 3, 7, 3), ("GMB", 4, 7, 4), ("SEN", 1, 7, 1)]

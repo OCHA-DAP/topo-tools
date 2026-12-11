@@ -833,9 +833,10 @@ def package_points(  # noqa: PLR0913, PLR0917
     "--reference-lines",
     envvar="REFERENCE_LINES",
     default=None,
-    help="Line layer whose outer lines replace the outline's, with their "
-    "neighbour in the b_ columns and their other columns, such as line_type, "
-    "added to the outline and to the coarsest shared lines.",
+    help="Line layer, such as an HDX adminlines layer, that splits the outline "
+    "where its lines break. Each piece gets its neighbour in the b_ columns, and "
+    "the outline and coarsest shared lines get the layer's other columns, such "
+    "as line_type.",
 )
 @click.option(
     "--overwrite",
@@ -972,9 +973,10 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "--reference-lines",
     envvar="REFERENCE_LINES",
     default=None,
-    help="Line layer whose outer lines replace the outline's, with their "
-    "neighbour in the b_ columns and their other columns, such as line_type, "
-    "added to the outline and to the coarsest shared lines.",
+    help="Line layer, such as an HDX adminlines layer, that splits the outline "
+    "where its lines break. Each piece gets its neighbour in the b_ columns, and "
+    "the outline and coarsest shared lines get the layer's other columns, such "
+    "as line_type.",
 )
 @click.option(
     "--min-level",

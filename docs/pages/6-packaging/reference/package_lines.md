@@ -22,7 +22,7 @@ Lines between two units and along the outer edge are included, each tagged with 
 - `--name-field TEXT`: Name column of each level, with {n} for the level number, e.g. 'adm{n}_name'. Give it with `--code-field`. Without both, levels are detected from the data.
 - `--code-field TEXT`: Code column of each level, with {n} for the level number, e.g. 'adm{n}_code'. Give it with `--name-field`. Without both, levels are detected from the data.
 - `--depth-column TEXT`: Name of the added column holding the coarsest admin level each boundary line belongs to. [default: level]
-- `--reference-lines TEXT`: Line layer whose outer lines replace the outline's, with their neighbour in the b_ columns and their other columns, such as line_type, added to the outline and to the coarsest shared lines.
+- `--reference-lines TEXT`: Line layer, such as an HDX adminlines layer, that splits the outline where its lines break. Each piece gets its neighbour in the b_ columns, and the outline and coarsest shared lines get the layer's other columns, such as line_type.
 - `--overwrite BOOLEAN`: Replace output files that already exist. Pass `--overwrite=false` to stop with an error instead. [default: True]
 - `--threads INTEGER`: Number of threads DuckDB uses (default: all CPU cores).
 - `--debug`: Keep intermediate tables, export them to Parquet, and log the time and memory each query takes.

@@ -67,7 +67,9 @@ def main(  # noqa: PLR0915
     no_b = " AND ".join(f'"b_{c}" IS NULL' for c in sides)
     parts, rows, matches = (f"{name}_03_tmp{n}" for n in (2, 3, 4))
     ref_side_cols = ", ".join(f'"{s}_{c}"' for c in sides for s in ("a", "b"))
-    extra_cols = "".join(f', "{c}"' for c in extras)
+    # Reference-only columns travel packed, so their names never meet this stage's.
+    packed = ", ".join(f'"{c}"' for c in extras)
+    extra_cols = f", struct_pack({packed}) AS _ref" if extras else ""
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{parts}" AS
         SELECT *, {bbox_columns_sql("g")} FROM (
@@ -181,8 +183,8 @@ def main(  # noqa: PLR0915
         f'CASE WHEN p.{ac} = t.{ac} THEN p."b_{c}" ELSE p."a_{c}" END AS "b_{c}"'
         for c in sides
     )
-    p_extras = "".join(f', p."{c}"' for c in extras)
-    x_extras = "".join(f', arg_max("{c}", ST_Length(g)) AS "{c}"' for c in extras)
+    p_extras = ", p._ref" if extras else ""
+    x_extras = ", arg_max(_ref, ST_Length(g)) AS _ref" if extras else ""
     pieces, verts, cuts = (f"{name}_03_tmp{n}" for n in (5, 6, 7))
     # Each piece starts at the end the row reaches first on its way to the midpoint.
     fa = "ST_LineLocatePoint(t.geom, ST_StartPoint(p.g))"
@@ -320,10 +322,12 @@ def main(  # noqa: PLR0915
     """)
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{name}_03" AS
-        SELECT * EXCLUDE (tid, pos) FROM (
+        SELECT * EXCLUDE (tid, pos{", _ref" if extras else ""})
+               {", UNNEST(_ref)" if extras else ""}
+        FROM (
             SELECT t.tid, 0.0 AS pos, t.* EXCLUDE (
                 tid, exterior, shared, xmin, xmax, ymin, ymax
-            ){"".join(f', x."{c}"' for c in extras)}
+            ){", x._ref" if extras else ""}
             FROM "{rows}" t
             LEFT JOIN (
                 SELECT tid{x_extras} FROM "{matches}" WHERE NOT exterior GROUP BY tid

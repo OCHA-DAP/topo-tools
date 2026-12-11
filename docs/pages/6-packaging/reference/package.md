@@ -25,7 +25,7 @@ Coverage-cleans INPUT_FILE, then runs schema-detect, topo-detect, code-detect an
 - `--output-column TEXT`: Rename a column in every output, as 'from=to'. Use {n} on both sides for each level's column, e.g. 'adm{n}_code=adm{n}_pcode'. Numbered siblings follow unless renamed on their own. Repeat for more columns.
 - `--aggregation TEXT`: How package-polygons combines a column whose values differ inside one unit, as 'column=function', where function is sum, min, max, avg or first. By default numbers are summed and other columns dropped. Repeat for more columns.
 - `--depth-column TEXT`: Name of the level column in the polygons, points and lines. [default: level]
-- `--reference-lines TEXT`: Line layer whose outer lines replace the outline's, with their neighbour in the b_ columns and their other columns, such as line_type, added to the outline and to the coarsest shared lines.
+- `--reference-lines TEXT`: Line layer, such as an HDX adminlines layer, that splits the outline where its lines break. Each piece gets its neighbour in the b_ columns, and the outline and coarsest shared lines get the layer's other columns, such as line_type.
 - `--min-level INTEGER`: Lowest admin level to write in every output, e.g. 1 to leave out the admin0 polygons and points, and the outer edges and admin0 borders in lines. Without it, every level is written.
 - `--no-clean`: Skip the coverage clean and the topology check, writing invalid edges to the package-polygons issues files instead of stopping. For inputs too large to clean, such as a global layer.
 - `--no-block`: Package even when the schema, topology, code or name checks find errors. The reports are still written.
