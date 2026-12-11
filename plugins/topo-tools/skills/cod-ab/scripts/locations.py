@@ -9,7 +9,7 @@
 Run from the workspace root:
 
     uv run <skill-dir>/scripts/locations.py split <iso3> <version> <new>... \
-        [--replace ADM1,...] [--write]
+        [--replace ADM1,...] [--admin1-field COLUMN] [--write]
     uv run <skill-dir>/scripts/locations.py outline <loc> <version>
     uv run <skill-dir>/scripts/locations.py append <file> <loc> <version>
 
@@ -17,11 +17,12 @@ split reads 02_working/_split/{iso3}/ (00a_old/ from fetch_reference.py, 00b_new
 the converted source, metadata.json). The source replaces all of {iso3}. Another
 adm0 code is updated only in the admin1 units listed in --replace, the rest kept;
 without --write, split lists every other code the source subdivides. --write gives
-each updated code 02_working/{code}/{code_version}/ with its 00a_old/ rows, the
-source units mostly inside its replaced units in 00b_new/, kept.json and
-metadata.json. outline writes 03_edge_matching/{loc}_admin0.parquet from the
-replaced units. append writes the stage 3 output plus the kept units, at full depth,
-to {file stem}_snapshot.parquet.
+each updated code 02_working/{code}/{code_version}/ with its 00a_old/ rows, its
+source units in 00b_new/, kept.json and metadata.json. A source unit goes whole to
+the code holding most of it, unless a line cuts off 10% of its --admin1-field
+state: then it goes to every code holding at least 1% of it. outline writes
+03_edge_matching/{loc}_admin0.parquet from the replaced units. append writes the
+stage 3 output plus the kept units, at full depth, to {file stem}_snapshot.parquet.
 """
 
 import argparse
@@ -41,7 +42,7 @@ _COPY_OPTIONS = (
     "FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2'"
 )
 _MIN_SHARE = 0.2
-_SPLIT_CODE_SHARE = 0.1
+_SPLIT_STATE_SHARE = 0.1
 _MIN_PIECE = 0.01
 _MIN_SUBDIVISIONS = 2
 _LEVEL_FILE = re.compile(r"_admin(\d+)\.parquet$")
@@ -98,7 +99,12 @@ def _overlaps(a: str, b: str) -> str:
     )
 
 
-def _load(con: duckdb.DuckDBPyConnection, admin1: Path, new: list[Path]) -> None:
+def _load(
+    con: duckdb.DuckDBPyConnection,
+    admin1: Path,
+    new: list[Path],
+    admin1_field: str | None,
+) -> None:
     """Tables a1 (admin1 units), n_k (each source file) and ov_k (overlap shares)."""
     con.execute(f"""
         CREATE TABLE a1 AS SELECT *, {_bbox("d")} FROM (
@@ -107,10 +113,16 @@ def _load(con: duckdb.DuckDBPyConnection, admin1: Path, new: list[Path]) -> None
             FROM read_parquet({_sql_str(admin1)})) d
     """)
     for k, path in enumerate(new):
+        # A file without the admin1 column counts each unit as its own state.
+        grp = (
+            f'CAST("{admin1_field}" AS VARCHAR)'
+            if admin1_field in _columns(con, path)
+            else "CAST(row_number() OVER () AS VARCHAR)"
+        )
         con.execute(f"""
             CREATE TABLE n_{k} AS SELECT *, {_bbox("d")} FROM (
-                SELECT row_number() OVER () AS rid, {_wgs84()} AS geom,
-                    ST_Area_Spheroid({_wgs84()}) AS area
+                SELECT row_number() OVER () AS rid, {grp} AS grp,
+                    {_wgs84()} AS geom, ST_Area_Spheroid({_wgs84()}) AS area
                 FROM read_parquet({_sql_str(path)})) d;
             CREATE TABLE ov_{k} AS
             SELECT n.rid, a.adm0_pcode, a.adm1_pcode,
@@ -169,26 +181,8 @@ def _folders(
     return folders
 
 
-def _split_codes(con: duckdb.DuckDBPyConnection, iso3: str, finest: int) -> set[str]:
-    """Other codes with a source unit holding _SPLIT_CODE_SHARE on each side."""
-    rows = con.execute(f"""
-        WITH sh AS (
-            SELECT rid, code, sum(share) AS s FROM ov_{finest}
-            JOIN replaced USING (adm1_pcode) GROUP BY rid, code)
-        SELECT DISTINCT a.code FROM sh a JOIN sh b USING (rid)
-        WHERE a.code <> b.code AND lower(a.code) <> {_sql_str(iso3)}
-            AND a.s >= {_SPLIT_CODE_SHARE} AND b.s >= {_SPLIT_CODE_SHARE}
-    """).fetchall()
-    return {code for (code,) in rows}
-
-
 def _assign(
-    con: duckdb.DuckDBPyConnection,
-    folders: dict[str, list[str]],
-    new: list[Path],
-    *,
-    iso3: str,
-    finest: int,
+    con: duckdb.DuckDBPyConnection, folders: dict[str, list[str]], new: list[Path]
 ) -> None:
     """Table to_k: each source unit in the run and the folders it goes to.
 
@@ -197,28 +191,32 @@ def _assign(
     pairs = [(code, adm1) for code, units in folders.items() for adm1 in units]
     con.execute("CREATE TABLE replaced (code VARCHAR, adm1_pcode VARCHAR)")
     con.executemany("INSERT INTO replaced VALUES (?, ?)", pairs)
-    split = _split_codes(con, iso3, finest)
-    for code in sorted(folders):
-        if code.lower() != iso3:
-            mode = "split at the line" if code in split else "edge-matched"
-            log.info("%s: source units crossing its line are %s", code, mode)
     for k, path in enumerate(new):
-        # A unit goes to its largest side, and to every side over _MIN_PIECE where
-        # either side is a split code.
+        # A state with _SPLIT_STATE_SHARE beyond its largest side has its units
+        # split at the line; every other unit goes whole to its largest side.
         con.execute(f"""
             CREATE TABLE to_{k} AS
             WITH sh AS (
                 SELECT rid, code, sum(share) AS s FROM ov_{k}
                 JOIN replaced USING (adm1_pcode) GROUP BY rid, code),
-            ranked AS (
-                SELECT *, arg_max(code, s) OVER (PARTITION BY rid) AS top FROM sh
+            run AS (
+                SELECT *, arg_max(code, s) OVER (PARTITION BY rid) AS top
+                FROM sh JOIN n_{k} USING (rid)
                 WHERE rid IN (SELECT rid FROM sh GROUP BY rid
-                              HAVING sum(s) >= {_MIN_SHARE}))
-            SELECT rid, code FROM ranked
-            WHERE code = top OR (s >= {_MIN_PIECE}
-                AND (code IN ({_sql_list(sorted(split))})
-                     OR top IN ({_sql_list(sorted(split))})))
+                              HAVING sum(s) >= {_MIN_SHARE})),
+            states AS (
+                SELECT grp FROM (
+                    SELECT grp, code, sum(s * area) AS a FROM run GROUP BY grp, code)
+                GROUP BY grp HAVING 1 - max(a) / sum(a) >= {_SPLIT_STATE_SHARE})
+            SELECT rid, code FROM run
+            WHERE code = top OR (s >= {_MIN_PIECE} AND grp IN (FROM states))
         """)
+        for (grp,) in con.execute(f"""
+            SELECT DISTINCT grp FROM n_{k} WHERE rid IN (
+                SELECT rid FROM to_{k} GROUP BY rid HAVING count(*) > 1)
+            ORDER BY 1
+        """).fetchall():
+            log.info("%s: %s units split at the line", path.name, grp)
         left = con.execute(f"""
             SELECT coalesce(o.adm1_pcode, 'nothing'), count(*) FROM n_{k} n
             LEFT JOIN (SELECT rid, arg_max(adm1_pcode, share) AS adm1_pcode
@@ -331,8 +329,14 @@ def _copy_whole(stage: Path, iso3: str, version: str, new: list[Path]) -> None:
     log.info("%s: all %s source files, nothing kept", root, len(new))
 
 
-def split(
-    iso3: str, version: str, new: list[Path], *, replace: list[str], write: bool
+def split(  # noqa: PLR0913
+    iso3: str,
+    version: str,
+    new: list[Path],
+    *,
+    replace: list[str],
+    admin1_field: str | None,
+    write: bool,
 ) -> None:
     """List what the source updates, and with write=True create the folders."""
     stage = _WORKING / "_split" / iso3
@@ -345,7 +349,7 @@ def split(
         if write:
             _copy_whole(stage, iso3, version, new)
         return
-    _load(con, levels[1], new)
+    _load(con, levels[1], new, admin1_field)
     counts = [
         con.execute(f"SELECT count(*) FROM n_{k}").fetchall()[0][0]
         for k in range(len(new))
@@ -356,7 +360,7 @@ def split(
         log.info("Subdivided by the source; list units to update with --replace:")
         _report(con, subdivided, finest)
     folders = _folders(con, iso3, replace)
-    _assign(con, folders, new, iso3=iso3, finest=finest)
+    _assign(con, folders, new)
     if write:
         for code, replaced in folders.items():
             _write_folder(
@@ -449,6 +453,7 @@ def main() -> None:
     s.add_argument("version")
     s.add_argument("new", nargs="+", type=Path)
     s.add_argument("--replace", default="", help="admin1 codes of other adm0 codes")
+    s.add_argument("--admin1-field", help="source column naming each unit's admin1")
     s.add_argument("--write", action="store_true")
     o = sub.add_parser("outline", help="stage 3 reference from the replaced units")
     o.add_argument("loc")
@@ -462,7 +467,12 @@ def main() -> None:
     if args.command == "split":
         replace = [c.strip() for c in args.replace.split(",") if c.strip()]
         split(
-            args.iso3.lower(), args.version, args.new, replace=replace, write=args.write
+            args.iso3.lower(),
+            args.version,
+            args.new,
+            replace=replace,
+            admin1_field=args.admin1_field,
+            write=args.write,
         )
     elif args.command == "outline":
         outline(args.loc.lower(), args.version)
