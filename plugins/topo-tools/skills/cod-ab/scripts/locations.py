@@ -169,7 +169,7 @@ def _folders(
     for adm1, adm0 in units.items():
         if adm0.lower() == iso3:
             folders.setdefault(adm0, []).append(adm1)
-    for adm1 in replace:
+    for adm1 in dict.fromkeys(replace):
         if adm1 not in units:
             sys.exit(
                 f"--replace {adm1}: not an admin1 code of the previous release "
@@ -419,8 +419,8 @@ def _merge_detached(con: duckdb.DuckDBPyConnection) -> None:
     """Merge kept parts detached from their admin1 into the longest-border kept unit."""
     con.execute("""
         CREATE TABLE parts AS
-        SELECT _adm1, geom, ST_Area(geom) = max(ST_Area(geom))
-            OVER (PARTITION BY _adm1) AS main
+        SELECT _adm1, geom, row_number() OVER (
+            PARTITION BY _adm1 ORDER BY ST_Area(geom) DESC) = 1 AS main
         FROM (SELECT _adm1, UNNEST(ST_Dump(ST_Union_Agg(geometry))).geom AS geom
               FROM kept GROUP BY _adm1);
         CREATE TABLE moves AS
@@ -432,6 +432,7 @@ def _merge_detached(con: duckdb.DuckDBPyConnection) -> None:
         UPDATE kept SET geometry = ST_Difference(geometry, (
             SELECT ST_Union_Agg(geom) FROM moves))
         WHERE ST_Intersects(geometry, (SELECT ST_Union_Agg(geom) FROM moves));
+        DELETE FROM kept WHERE ST_IsEmpty(geometry);
         UPDATE kept SET geometry = ST_Union(geometry, m.geom)
         FROM (SELECT target, ST_Union_Agg(geom) AS geom FROM moves GROUP BY target) m
         WHERE kept._rid = m.target;
