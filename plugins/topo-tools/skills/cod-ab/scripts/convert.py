@@ -165,8 +165,6 @@ def to_parquet(src: Path, dst_dir: Path, encoding: str | None = None) -> None:
     for layer in layers:
         stem = layer if len(layers) > 1 or is_gdb else src.stem
         dst = dst_dir / f"{_ascii_name(stem)}.parquet"
-        if dst.exists():
-            sys.exit(f"Refusing to overwrite {dst}")
         if is_gdb:
             info = pyogrio.read_info(str(src), layer=layer)
             if info["geometry_type"] is None:
@@ -183,6 +181,8 @@ def to_parquet(src: Path, dst_dir: Path, encoding: str | None = None) -> None:
                 log.info("%s: skipped, no geometry column", layer)
                 continue
             crs = (geometry_fields[0]["crs"] or {}).get("projjson")
+        if dst.exists():
+            sys.exit(f"Refusing to overwrite {dst}")
         # ST_Read returns 0 rows on Esri GDBs, and off Windows can't decode CP1252.
         convert_layer(con, src, layer, dst, encoding=encoding, crs=crs)
         expected = pyogrio.read_info(str(src), layer=layer)["features"]
