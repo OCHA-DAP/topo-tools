@@ -580,6 +580,39 @@ def test_undelimited_codes_retained_with_names_only_level(tmp_path):
     assert all(r["code_outcome"] == "retained" for r in rows)
 
 
+def test_undivided_unit_keeps_its_parents_code(tmp_path):
+    """A unit whose code repeats its parent's code at a finer level keeps it."""
+    rows = [
+        {
+            "adm1_code": "XX.001",
+            "adm1_name": "North",
+            "adm2_code": code,
+            "adm2_name": name,
+            "wkt": _square(i, 0),
+        }
+        for i, (code, name) in enumerate([("XX.001.001", "A"), ("XX.001.002", "B")])
+    ] + [
+        {
+            "adm1_code": "XX.002",
+            "adm1_name": "South",
+            "adm2_code": "XX.002",
+            "adm2_name": "South",
+            "wkt": _square(0, 1),
+        }
+    ]
+    old_path = tmp_path / "old.parquet"
+    _write_synthetic(old_path, rows)
+    output_path = tmp_path / "new_coded.parquet"
+    changelog_path = tmp_path / "changelog.csv"
+    code_update(old_path, old_path, output_path, changelog_path, **_TEMPLATES_AB)
+
+    assert _fetch(output_path, "adm2_code", "adm2_code") == [
+        ("XX.001.001",),
+        ("XX.001.002",),
+        ("XX.002",),
+    ]
+
+
 def test_split_never_reuses_a_retired_number(tmp_path):
     """A split unit's code is retired; its children number above it, not into it."""
     old_rows = [

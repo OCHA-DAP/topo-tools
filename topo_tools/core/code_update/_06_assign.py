@@ -187,12 +187,23 @@ def main(  # noqa: C901, PLR0913, PLR0915
     level_new_codes: dict[int, str] = {}
 
     old_codes = {c for c in old_code_by_fid.values() if c is not None}
+    old_parent_by_fid = (
+        _fetch_dict(conn, f"{name}_dsl_{n}_a", "fid", side_a.columns[prev_level])
+        if prev_level is not None
+        else {}
+    )
+
+    def retained_code(a_fid: int, b_fid: int) -> str:
+        old_code, parent = old_code_by_fid[a_fid], new_parent_code(b_fid)
+        # An undivided unit repeats its parent's code at every finer level.
+        if old_code == old_parent_by_fid.get(a_fid):
+            return parent
+        return rewrite_child_code(old_code, parent, fmt)
+
     # A code kept as-is wins; a rewritten one that repeats any OLD code or an
     # earlier rewrite (a unit moved under a new parent) gets a new code.
     rewritten = {
-        cluster_id: rewrite_child_code(
-            old_code_by_fid[c["a"][0]], new_parent_code(c["b"][0]), fmt
-        )
+        cluster_id: retained_code(c["a"][0], c["b"][0])
         for cluster_id, c in clusters.items()
         if c["class"] in retain_classes
     }
