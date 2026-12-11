@@ -8,24 +8,27 @@
 
 Run from the workspace root:
 
-    uv run <skill-dir>/scripts/locations.py split <iso3> <version> <new>... [--write]
+    uv run <skill-dir>/scripts/locations.py split <iso3> <version> <new>... \
+        [--replace ADM1,...] [--write]
     uv run <skill-dir>/scripts/locations.py outline <loc> <version>
     uv run <skill-dir>/scripts/locations.py append <file> <loc> <version>
 
-split reads 02_working/{iso3}/{version}/00a_old/ (fetch_reference.py's output) and
-the new source. An adm0 code is a location when the source covers at least half of
-one of its admin1 units; within it, an admin1 unit is replaced when the source covers
-at least half of it, else carried. Without --write it prints the proposal; with it,
-each location gets 02_working/{loc}/{loc_version}/ with that code's 00a_old/ rows,
-the source units whose largest overlap is one of its replaced units in 00b_new/, and
-carried.json. outline writes 03_edge_matching/{loc}_admin0.parquet from the replaced
-units. append adds the carried units to a stage 3 output, in place.
+split reads 02_working/_split/{iso3}/ (00a_old/ from fetch_reference.py, 00b_new/
+the converted source, metadata.json). The source replaces all of {iso3}. Another
+adm0 code is updated only in the admin1 units listed in --replace, the rest kept;
+without --write, split lists every other code the source subdivides. --write gives
+each updated code 02_working/{code}/{code_version}/ with its 00a_old/ rows, the
+source units mostly inside its replaced units in 00b_new/, kept.json and
+metadata.json. outline writes 03_edge_matching/{loc}_admin0.parquet from the
+replaced units. append writes the stage 3 output plus the kept units, at full depth,
+to {file stem}_snapshot.parquet.
 """
 
 import argparse
 import json
 import logging
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -37,8 +40,11 @@ log = logging.getLogger(__name__)
 _COPY_OPTIONS = (
     "FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2'"
 )
-_MIN_COVER = 0.5
+_MIN_SHARE = 0.2
+_MIN_SUBDIVISIONS = 2
 _LEVEL_FILE = re.compile(r"_admin(\d+)\.parquet$")
+_STAGE_DIR = re.compile(r"0[1-6]_")
+_WORKING = Path("02_working")
 
 
 def _connect() -> duckdb.DuckDBPyConnection:
@@ -51,12 +57,25 @@ def _sql_str(value: str | Path) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def _sql_list(values: list[str]) -> str:
+    return ", ".join(_sql_str(v) for v in values) or "NULL"
+
+
 def _level_files(old_dir: Path, code: str) -> dict[int, Path]:
     files = {}
     for path in old_dir.glob(f"{code}_admin*.parquet"):
         if m := _LEVEL_FILE.search(path.name):
             files[int(m[1])] = path
     return files
+
+
+def _columns(con: duckdb.DuckDBPyConnection, path: Path) -> list[str]:
+    return [
+        r[0]
+        for r in con.execute(
+            f"DESCRIBE SELECT * FROM read_parquet({_sql_str(path)})"
+        ).fetchall()
+    ]
 
 
 def _wgs84(column: str = "geometry") -> str:
@@ -77,10 +96,8 @@ def _overlaps(a: str, b: str) -> str:
     )
 
 
-def _load_overlaps(
-    con: duckdb.DuckDBPyConnection, admin1: Path, new: list[Path]
-) -> None:
-    """Tables a1 (admin1 units), n_k (each source file) and ov_k (overlap areas)."""
+def _load(con: duckdb.DuckDBPyConnection, admin1: Path, new: list[Path]) -> None:
+    """Tables a1 (admin1 units), n_k (each source file) and ov_k (overlap shares)."""
     con.execute(f"""
         CREATE TABLE a1 AS SELECT *, {_bbox("d")} FROM (
             SELECT adm0_pcode, adm1_pcode, adm1_name, {_wgs84()} AS geom,
@@ -90,251 +107,327 @@ def _load_overlaps(
     for k, path in enumerate(new):
         con.execute(f"""
             CREATE TABLE n_{k} AS SELECT *, {_bbox("d")} FROM (
-                SELECT row_number() OVER () AS rid, {_wgs84()} AS geom
+                SELECT row_number() OVER () AS rid, {_wgs84()} AS geom,
+                    ST_Area_Spheroid({_wgs84()}) AS area
                 FROM read_parquet({_sql_str(path)})) d;
             CREATE TABLE ov_{k} AS
-            SELECT n.rid, a.adm1_pcode,
-                ST_Area_Spheroid(ST_Intersection(n.geom, a.geom)) AS area
+            SELECT n.rid, a.adm0_pcode, a.adm1_pcode,
+                ST_Area_Spheroid(ST_Intersection(n.geom, a.geom)) / n.area AS share
             FROM n_{k} n JOIN a1 a ON {_overlaps("n", "a")}
             WHERE ST_Intersects(n.geom, a.geom);
-            CREATE TABLE best_{k} AS
-            SELECT rid, arg_max(adm1_pcode, area) AS adm1_pcode
-            FROM ov_{k} GROUP BY rid;
         """)
 
 
-def _proposal(con: duckdb.DuckDBPyConnection, finest: int) -> dict[str, dict]:
-    """Location code to its replaced and carried admin1 codes."""
+def _subdivided(con: duckdb.DuckDBPyConnection, iso3: str, finest: int) -> set[str]:
+    """Other adm0 codes holding most of the area of two or more source units."""
     rows = con.execute(f"""
-        SELECT a.adm0_pcode, a.adm1_pcode, a.adm1_name,
-            coalesce(sum(o.area), 0) / a.area AS cover
-        FROM a1 a LEFT JOIN ov_{finest} o USING (adm1_pcode)
-        GROUP BY a.adm0_pcode, a.adm1_pcode, a.adm1_name, a.area
-        ORDER BY a.adm0_pcode, a.adm1_pcode
+        SELECT adm0_pcode, count(*) FILTER (WHERE share > 0.5) FROM (
+            SELECT rid, adm0_pcode, sum(share) AS share FROM ov_{finest}
+            GROUP BY rid, adm0_pcode)
+        WHERE lower(adm0_pcode) <> {_sql_str(iso3)}
+        GROUP BY adm0_pcode ORDER BY adm0_pcode
     """).fetchall()
-    proposal: dict[str, dict] = {}
-    for adm0, adm1, name, cover in rows:
-        entry = proposal.setdefault(adm0, {"replaced": [], "carried": []})
-        kind = "replaced" if cover >= _MIN_COVER else "carried"
-        entry[kind].append((adm1, name, cover))
-    return {code: p for code, p in proposal.items() if p["replaced"]}
+    for code, units in rows:
+        if units < _MIN_SUBDIVISIONS:
+            log.info("%s: not subdivided by the source, dropped", code)
+    return {code for code, units in rows if units >= _MIN_SUBDIVISIONS}
 
 
-def _version(con: duckdb.DuckDBPyConnection, code: str) -> str:
+def _report(con: duckdb.DuckDBPyConnection, codes: set[str], finest: int) -> None:
+    """Each subdivided code's admin1 units with the share the source covers."""
+    for adm0, adm1, name, cover in con.execute(f"""
+        SELECT a.adm0_pcode, a.adm1_pcode, a.adm1_name,
+            coalesce(sum(o.share * n.area), 0) / a.area
+        FROM a1 a LEFT JOIN ov_{finest} o USING (adm1_pcode)
+            LEFT JOIN n_{finest} n USING (rid)
+        WHERE a.adm0_pcode IN ({_sql_list(sorted(codes))})
+        GROUP BY a.adm0_pcode, a.adm1_pcode, a.adm1_name, a.area ORDER BY 1, 2
+    """).fetchall():
+        log.info("  %s %s %s (%.0f%% covered)", adm0, adm1, name, cover * 100)
+
+
+def _folders(
+    con: duckdb.DuckDBPyConnection, iso3: str, replace: list[str]
+) -> dict[str, list[str]]:
+    """adm0 code to the admin1 codes the source replaces in it."""
+    units = dict(con.execute("SELECT adm1_pcode, adm0_pcode FROM a1").fetchall())
+    folders: dict[str, list[str]] = {}
+    for adm1, adm0 in units.items():
+        if adm0.lower() == iso3:
+            folders.setdefault(adm0, []).append(adm1)
+    for adm1 in replace:
+        if adm1 not in units:
+            sys.exit(
+                f"--replace {adm1}: not an admin1 code of the previous release "
+                "(finer levels aren't supported yet)"
+            )
+        if units[adm1].lower() == iso3:
+            sys.exit(f"--replace {adm1}: {iso3.upper()} is always replaced in full")
+        folders.setdefault(units[adm1], []).append(adm1)
+    return folders
+
+
+def _assign(
+    con: duckdb.DuckDBPyConnection, folders: dict[str, list[str]], new: list[Path]
+) -> None:
+    """Table to_k: each source unit's rid and the folders holding enough of it."""
+    pairs = [(code, adm1) for code, units in folders.items() for adm1 in units]
+    con.execute("CREATE TABLE replaced (code VARCHAR, adm1_pcode VARCHAR)")
+    con.executemany("INSERT INTO replaced VALUES (?, ?)", pairs)
+    for k, path in enumerate(new):
+        con.execute(f"""
+            CREATE TABLE to_{k} AS
+            SELECT rid, code FROM ov_{k} JOIN replaced USING (adm1_pcode)
+            GROUP BY rid, code HAVING sum(share) >= {_MIN_SHARE}
+        """)
+        left = con.execute(f"""
+            SELECT coalesce(o.adm1_pcode, 'nothing'), count(*) FROM n_{k} n
+            LEFT JOIN (SELECT rid, arg_max(adm1_pcode, share) AS adm1_pcode
+                       FROM ov_{k} GROUP BY rid) o USING (rid)
+            WHERE rid NOT IN (SELECT rid FROM to_{k})
+            GROUP BY 1 ORDER BY 1
+        """).fetchall()
+        for adm1, count in left:
+            log.warning(
+                "%s: %s source units in no folder, mostly over %s", path, count, adm1
+            )
+
+
+def _version(con: duckdb.DuckDBPyConnection, old1: Path, code: str) -> str:
     """Next version after the code's own `version` values in admin1."""
-    (version,) = con.execute(
-        f"SELECT max(version) FROM old_1 WHERE adm0_pcode = {_sql_str(code)}"
-    ).fetchall()[0]
+    (version,) = con.execute(f"""
+        SELECT max(version) FROM read_parquet({_sql_str(old1)})
+        WHERE adm0_pcode = {_sql_str(code)}
+    """).fetchall()[0]
     if version is None:
         sys.exit(f"admin1 has no version for {code}")
     return f"v{int(version) + 1:02d}"
 
 
-def _load_tables(
-    con: duckdb.DuckDBPyConnection, levels: dict[int, Path], new: list[Path]
-) -> None:
-    """Copy every input into memory, since a location's folder can be the input's."""
-    for n, path in levels.items():
-        con.execute(f"CREATE TABLE old_{n} AS FROM read_parquet({_sql_str(path)})")
-    for k, path in enumerate(new):
-        con.execute(f"""
-            CREATE TABLE src_{k} AS
-            SELECT row_number() OVER () AS rid, * FROM read_parquet({_sql_str(path)});
-        """)
+def _target(code: str, version: str) -> Path:
+    root = _WORKING / code.lower() / version
+    if root.exists() and any(_STAGE_DIR.match(p.name) for p in root.iterdir()):
+        sys.exit(f"{root} already holds stage folders; remove them to split again")
+    for sub in ("00a_old", "00b_new"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    return root
 
 
-def _write_location(  # noqa: PLR0913
+def _adm0_names(con: duckdb.DuckDBPyConnection, old0: Path, code: str) -> dict:
+    """Map the previous admin0's lang/adm0_name, lang1/adm0_name1... pairs."""
+    columns = set(_columns(con, old0))
+    pairs = [
+        (f"lang{s}", f"adm0_name{s}")
+        for s in ("", "1", "2", "3")
+        if {f"lang{s}", f"adm0_name{s}"} <= columns
+    ]
+    if not pairs:
+        return {}
+    row = con.execute(f"""
+        SELECT {", ".join(f'"{lang}", "{name}"' for lang, name in pairs)}
+        FROM read_parquet({_sql_str(old0)}) WHERE adm0_pcode = {_sql_str(code)}
+    """).fetchall()[0]
+    return {row[i]: row[i + 1] for i in range(0, len(row), 2) if row[i] and row[i + 1]}
+
+
+def _write_folder(  # noqa: PLR0913
     con: duckdb.DuckDBPyConnection,
     code: str,
-    entry: dict,
+    replaced: list[str],
     *,
+    iso3: str,
+    version: str,
     levels: dict[int, Path],
     new: list[Path],
-    counts: list[int],
-    input_version: tuple[str, str],
 ) -> None:
-    """Write one location's 00a_old/, 00b_new/ and carried.json."""
+    """Write one code's 00a_old/, 00b_new/, kept.json and metadata.json."""
     loc = code.lower()
-    iso3, version = input_version
-    loc_version = version if loc == iso3 else _version(con, code)
-    root = Path("02_working") / loc / loc_version
-    (root / "00a_old").mkdir(parents=True, exist_ok=True)
-    (root / "00b_new").mkdir(parents=True, exist_ok=True)
-    for n in levels:
+    own = loc == iso3
+    root = _target(code, version if own else _version(con, levels[1], code))
+    for n, path in levels.items():
         dst = root / "00a_old" / f"{loc}_admin{n}.parquet"
         con.execute(f"""
-            COPY (FROM old_{n} WHERE adm0_pcode = {_sql_str(code)})
+            COPY (FROM read_parquet({_sql_str(path)})
+                  WHERE adm0_pcode = {_sql_str(code)})
             TO {_sql_str(dst)} ({_COPY_OPTIONS})
         """)
-    replaced = ", ".join(_sql_str(adm1) for adm1, _, _ in entry["replaced"])
     for k, path in enumerate(new):
         dst = root / "00b_new" / path.name
         con.execute(f"""
-            COPY (SELECT s.* EXCLUDE (rid)
-                  FROM src_{k} s JOIN best_{k} b USING (rid)
-                  WHERE b.adm1_pcode IN ({replaced}) ORDER BY s.rid)
+            COPY (SELECT * EXCLUDE (rid) FROM (
+                    SELECT row_number() OVER () AS rid, *
+                    FROM read_parquet({_sql_str(path)}))
+                  WHERE rid IN (SELECT rid FROM to_{k} WHERE code = {_sql_str(code)})
+                  ORDER BY rid)
             TO {_sql_str(dst)} ({_COPY_OPTIONS})
         """)
-        (kept,) = con.execute(f"SELECT count(*) FROM {_sql_str(dst)}").fetchall()[0]
-        log.info("%s: %s of %s source units", dst, kept, counts[k])
-    carried = [adm1 for adm1, _, _ in entry["carried"]]
-    (root / "carried.json").write_text(json.dumps({"carried": carried}) + "\n")
-    log.info("%s: version %s, carried %s", loc, loc_version, carried or "none")
+        (count,) = con.execute(f"SELECT count(*) FROM {_sql_str(dst)}").fetchall()[0]
+        log.info("%s: %s source units", dst, count)
+    (kept,) = con.execute(f"""
+        SELECT list(adm1_pcode ORDER BY adm1_pcode) FROM a1
+        WHERE adm0_pcode = {_sql_str(code)}
+            AND adm1_pcode NOT IN ({_sql_list(replaced)})
+    """).fetchall()[0]
+    (root / "kept.json").write_text(json.dumps({"kept": kept or []}) + "\n")
+    metadata = levels[1].parent.parent / "metadata.json"
+    if own and metadata.exists():
+        shutil.copyfile(metadata, root / "metadata.json")
+    elif not own:
+        names = _adm0_names(con, levels[0], code) if 0 in levels else {}
+        (root / "metadata.json").write_text(
+            json.dumps({"adm0_names": names}, ensure_ascii=False, indent=2) + "\n"
+        )
+    log.info("%s: %s, kept %s", root, code, kept or "none")
 
 
-def split(iso3: str, version: str, new: list[Path], *, write: bool) -> None:
-    """Propose locations, and with write=True create their folders."""
-    old_dir = Path("02_working") / iso3 / version / "00a_old"
-    levels = _level_files(old_dir, iso3)
-    if 1 not in levels:
-        sys.exit(f"{old_dir}/{iso3}_admin1.parquet is missing")
+def _copy_whole(stage: Path, iso3: str, version: str, new: list[Path]) -> None:
+    """Without an HDX-shaped previous release, the whole source is {iso3}."""
+    root = _target(iso3, version)
+    for sub in ("00a_old", "00b_new"):
+        for path in (stage / sub).glob("*"):
+            shutil.copy2(path, root / sub / path.name)
+    if (stage / "metadata.json").exists():
+        shutil.copyfile(stage / "metadata.json", root / "metadata.json")
+    (root / "kept.json").write_text(json.dumps({"kept": []}) + "\n")
+    log.info("%s: all %s source files, nothing kept", root, len(new))
+
+
+def split(
+    iso3: str, version: str, new: list[Path], *, replace: list[str], write: bool
+) -> None:
+    """List what the source updates, and with write=True create the folders."""
+    stage = _WORKING / "_split" / iso3
+    levels = _level_files(stage / "00a_old", iso3)
     con = _connect()
-    _load_overlaps(con, levels[1], new)
+    if 1 not in levels or not {"adm0_pcode", "adm1_pcode"} <= set(
+        _columns(con, levels[1])
+    ):
+        log.info("No HDX-shaped previous release in %s/00a_old/.", stage)
+        if write:
+            _copy_whole(stage, iso3, version, new)
+        return
+    _load(con, levels[1], new)
     counts = [
         con.execute(f"SELECT count(*) FROM n_{k}").fetchall()[0][0]
         for k in range(len(new))
     ]
-    proposal = _proposal(con, counts.index(max(counts)))
-    if not proposal:
-        sys.exit("The new source covers no admin1 unit of the previous release by half")
-    for code, entry in proposal.items():
-        log.info("%s:", code)
-        for kind in ("replaced", "carried"):
-            for adm1, name, cover in entry[kind]:
-                log.info("  %s %s %s (%.0f%% covered)", kind, adm1, name, cover * 100)
-    replaced = ", ".join(
-        _sql_str(adm1) for e in proposal.values() for adm1, _, _ in e["replaced"]
-    )
-    for k, path in enumerate(new):
-        (left,) = con.execute(f"""
-            SELECT count(*) FROM n_{k} n LEFT JOIN best_{k} b USING (rid)
-            WHERE b.adm1_pcode IS NULL OR b.adm1_pcode NOT IN ({replaced})
-        """).fetchall()[0]
-        if left:
-            log.warning("%s: %s source units match no replaced unit", path, left)
+    finest = counts.index(max(counts))
+    subdivided = _subdivided(con, iso3, finest)
+    if subdivided:
+        log.info("Subdivided by the source; list units to update with --replace:")
+        _report(con, subdivided, finest)
+    folders = _folders(con, iso3, replace)
+    _assign(con, folders, new)
     if write:
-        _load_tables(con, levels, new)
-        for code, entry in proposal.items():
-            _write_location(
-                con,
-                code,
-                entry,
-                levels=levels,
-                new=new,
-                counts=counts,
-                input_version=(iso3, version),
+        for code, replaced in folders.items():
+            _write_folder(
+                con, code, replaced, iso3=iso3, version=version, levels=levels, new=new
             )
 
 
-def _columns(con: duckdb.DuckDBPyConnection, path: Path) -> list[str]:
-    return [
-        r[0]
-        for r in con.execute(
-            f"DESCRIBE SELECT * FROM read_parquet({_sql_str(path)})"
-        ).fetchall()
-    ]
-
-
-def _carried(root: Path) -> list[str]:
-    path = root / "carried.json"
-    return json.loads(path.read_text())["carried"] if path.exists() else []
+def _kept(root: Path) -> list[str]:
+    path = root / "kept.json"
+    return json.loads(path.read_text())["kept"] if path.exists() else []
 
 
 def outline(loc: str, version: str) -> None:
     """Write the replaced units' outline as the stage 3 reference admin0."""
-    root = Path("02_working") / loc / version
+    root = _WORKING / loc / version
     old = _level_files(root / "00a_old", loc)
-    carried = _carried(root)
+    kept = _kept(root)
     dst = root / "03_edge_matching" / f"{loc}_admin0.parquet"
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if carried:
-        excluded = ", ".join(_sql_str(c) for c in carried)
+    if kept:
         query = f"""
             SELECT ST_Union_Agg(geometry) AS geometry,
                 any_value(adm0_pcode) AS adm0_pcode
             FROM read_parquet({_sql_str(old[1])})
-            WHERE adm1_pcode NOT IN ({excluded})
+            WHERE adm1_pcode NOT IN ({_sql_list(kept)})
         """
     else:
         query = f"SELECT * FROM read_parquet({_sql_str(old[0])})"
     _connect().execute(f"COPY ({query}) TO {_sql_str(dst)} ({_COPY_OPTIONS})")
-    log.info("%s: %s", dst, "replaced units" if carried else "admin0")
+    log.info("%s: %s", dst, "replaced units" if kept else "admin0")
+
+
+def _kept_columns(
+    columns: list[str], old_columns: set[str], deepest: int, code_field: str | None
+) -> list[str]:
+    """SELECT items naming the kept units' columns as the stage 3 file does."""
+    level = max(int(m[1]) for c in columns if (m := re.match(r"adm(\d+)_", c)))
+    suffixes = {m[1] for c in columns if (m := re.fullmatch(rf"adm{level}_(.+)", c))}
+    wanted = [c for c in columns if c in old_columns and c != "geometry"]
+    wanted += [
+        f"adm{n}_{s}"
+        for n in range(level + 1, deepest + 1)
+        for s in sorted(suffixes)
+        if f"adm{n}_{s}" in old_columns
+    ]
+    items = [f'"{c}"' for c in wanted]
+    if code_field:
+        for n in range(max(level, deepest) + 1):
+            target = code_field.format(n=n)
+            if target not in old_columns and f"adm{n}_pcode" in old_columns:
+                items.append(f'"adm{n}_pcode" AS "{target}"')
+    return items
 
 
 def append(stage3: Path, loc: str, version: str, code_field: str | None) -> None:
-    """Add the carried units, at the stage 3 file's level, to it in place.
+    """Write the stage 3 file plus the kept units, at full depth, to *_snapshot.
 
-    code_field (e.g. adm{n}_code) gets each carried unit's adm{n}_pcode.
+    code_field (e.g. adm{n}_code) gets each kept unit's adm{n}_pcode.
     """
-    root = Path("02_working") / loc / version
-    carried = _carried(root)
-    if not carried:
-        log.info("No carried units for %s.", loc)
+    root = _WORKING / loc / version
+    kept = _kept(root)
+    if not kept:
+        log.info("No kept units for %s.", loc)
         return
     con = _connect()
-    columns = _columns(con, stage3)
-    level = max(int(m[1]) for c in columns if (m := re.match(r"adm(\d+)_", c)))
     old = _level_files(root / "00a_old", loc)
-    src = old[min(level, max(old))]
-    old_columns = set(_columns(con, src))
+    src = old[max(old)]
     (crs,) = con.execute(
         f"SELECT ST_CRS(geometry) FROM read_parquet({_sql_str(stage3)}) LIMIT 1"
     ).fetchall()[0]
-    shared = ", ".join(
-        f"ST_Transform(geometry, {_sql_str(crs)}) AS geometry"
-        if c == "geometry"
-        else f'"{c}"'
-        for c in columns
-        if c in old_columns
+    items = _kept_columns(
+        _columns(con, stage3), set(_columns(con, src)), max(old), code_field
     )
-    if code_field:
-        for n in range(level + 1):
-            target = code_field.format(n=n)
-            if target in columns and target not in old_columns:
-                shared += f', "adm{n}_pcode" AS "{target}"'
-    included = ", ".join(_sql_str(c) for c in carried)
+    dst = stage3.with_name(f"{stage3.stem}_snapshot.parquet")
     con.execute(f"""
         CREATE TABLE kept AS
-        SELECT {shared} FROM read_parquet({_sql_str(src)})
-        WHERE adm1_pcode IN ({included});
-    """)
-    (present,) = con.execute(f"""
-        SELECT count(*) FROM kept k
-        WHERE EXISTS (SELECT 1 FROM read_parquet({_sql_str(stage3)}) s
-                      WHERE ST_Equals(s.geometry, k.geometry))
-    """).fetchall()[0]
-    if present:
-        log.info("%s already holds %s carried units, skipped.", stage3, present)
-        return
-    con.execute(f"""
-        CREATE TABLE out AS
-        SELECT * FROM read_parquet({_sql_str(stage3)}) UNION ALL BY NAME FROM kept;
-        COPY out TO {_sql_str(stage3)} ({_COPY_OPTIONS});
+        SELECT ST_Transform(geometry, {_sql_str(crs)}) AS geometry, {", ".join(items)}
+        FROM read_parquet({_sql_str(src)}) WHERE adm1_pcode IN ({_sql_list(kept)});
+        COPY (SELECT * FROM read_parquet({_sql_str(stage3)})
+              UNION ALL BY NAME FROM kept)
+        TO {_sql_str(dst)} ({_COPY_OPTIONS});
     """)
     (added,) = con.execute("SELECT count(*) FROM kept").fetchall()[0]
-    log.info("%s: added %s carried units from %s", stage3, added, src.name)
+    log.info("%s: %s plus %s kept units from %s", dst, stage3.name, added, src.name)
 
 
 def main() -> None:
     """Dispatch the split/outline/append subcommands."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    s = sub.add_parser("split", help="propose locations, --write creates their folders")
+    s = sub.add_parser("split", help="list what the source updates, --write folders")
     s.add_argument("iso3")
     s.add_argument("version")
     s.add_argument("new", nargs="+", type=Path)
+    s.add_argument("--replace", default="", help="admin1 codes of other adm0 codes")
     s.add_argument("--write", action="store_true")
     o = sub.add_parser("outline", help="stage 3 reference from the replaced units")
     o.add_argument("loc")
     o.add_argument("version")
-    a = sub.add_parser("append", help="add carried units to a stage 3 output")
+    a = sub.add_parser("append", help="stage 3 output plus the kept units")
     a.add_argument("stage3", type=Path)
     a.add_argument("loc")
     a.add_argument("version")
     a.add_argument("--code-field", help="stage 3 code column template, adm{n}_code")
     args = parser.parse_args()
     if args.command == "split":
-        split(args.iso3.lower(), args.version, args.new, write=args.write)
+        replace = [c.strip() for c in args.replace.split(",") if c.strip()]
+        split(
+            args.iso3.lower(), args.version, args.new, replace=replace, write=args.write
+        )
     elif args.command == "outline":
         outline(args.loc.lower(), args.version)
     else:

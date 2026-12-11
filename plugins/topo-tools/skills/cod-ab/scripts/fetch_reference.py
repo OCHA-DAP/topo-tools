@@ -16,7 +16,7 @@ Standalone (PEP 723) script, run with uv:
 
 Reads the `.gdb` resource of the `cod-ab-{iso3}` dataset on HDX, writes each of
 its `{iso3}_admin{n}` layers (admin0 included) to
-02_working/{iso3}/{version}/00a_old/, and prints the old/new version numbers.
+02_working/_split/{iso3}/00a_old/, and prints the old/new version numbers.
 With no dataset there, prints ref_version=none version=v01 and exits cleanly.
 """
 
@@ -171,7 +171,7 @@ def main() -> None:
         new_version = increment_version(ref_version)
         log.info("Old: %s  New: %s\n", ref_version, new_version)
 
-        old_dir = args.working_dir / iso3 / new_version / "00a_old"
+        old_dir = args.working_dir / "_split" / iso3 / "00a_old"
         log.info("Old -> %s/", old_dir)
         for layer in layers:
             (old_dir / f"{layer}.parquet").unlink(missing_ok=True)
