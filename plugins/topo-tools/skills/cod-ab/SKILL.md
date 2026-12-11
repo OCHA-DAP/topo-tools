@@ -64,12 +64,12 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      new source, run
      `uv run <skill-dir>/scripts/fetch_reference.py {iso3}`: it writes the
      previous release from the `.gdb` of HDX's `cod-ab-{iso3}` dataset to
-     `02_working/{iso3}/{version}/00a_old/` (one `{iso3}_admin{n}.parquet`
+     `02_working/_split/{iso3}/00a_old/` (one `{iso3}_admin{n}.parquet`
      per level, admin0 included, with any disputed areas as their own
      features) and prints `ref_version`/`version`
      (`ref_version=none version=v01` when there's none,
      `ref_version=unknown` when the release has no single version: ask the
-     user for it). Then write `02_working/{iso3}/{version}/metadata.json`
+     user for it). Then write `02_working/_split/{iso3}/metadata.json`
      with `country_name`, `country_iso2`, `source` (the organisation) and
      `source_layers`, one entry per layer used: `level`, `url` (the layer's
      own endpoint or file link, never a query URL or viewer page, null for
@@ -88,13 +88,13 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      third-party data excluded) into `caveats`. If the user also dropped an
      old version, ask which one to compare against. For a user-supplied old version, ask its version;
      `{version}` is the next one after it. Propose `{version}` and have the
-     user confirm it, renaming the folder if they change it. Extract a
+     user confirm it. Extract a
      `.zip` into `01_inputs/` first with
      `uv run python -m zipfile -e {zip} 01_inputs/`, not `unzip` (it
      misreads non-UTF-8 member names), and treat each dataset inside it
      (`.shp`, `.gdb`, `.gpkg`, `.geojson`) as its own file. Convert each
      file with
-     `uv run <skill-dir>/scripts/convert.py to-parquet {file} 02_working/{iso3}/{version}/{00a_old|00b_new}/`.
+     `uv run <skill-dir>/scripts/convert.py to-parquet {file} 02_working/_split/{iso3}/{00a_old|00b_new}/`.
      It writes one GeoParquet per layer, named after its source with
      accents stripped, and exits non-zero when a layer's written feature
      count doesn't match its source. If the source has no `.cpg` file and
@@ -109,23 +109,27 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      `uv run <skill-dir>/scripts/convert.py to-parquet {file} 00_shared/`,
      and delete the original once it converts cleanly.
 
-     A previous release can hold several adm0 codes: Pakistan's holds PAK
-     and XJK (Jammu and Kashmir). Once the new source is converted and
-     `00a_old/` holds the previous release, run
-     `uv run <skill-dir>/scripts/locations.py split {iso3} {version} 02_working/{iso3}/{version}/00b_new/*.parquet`.
-     For each adm0 code the new source covers, it lists the admin1 units
-     the source replaces and the ones it doesn't cover, which are copied
-     unchanged from the previous release.
+     A previous release can hold several adm0 codes: India's holds IND
+     plus XJK (Jammu and Kashmir), XAP (Arunachal Pradesh), XAC and XXX.
+     Once the new source is converted, run
+     `uv run <skill-dir>/scripts/locations.py split {iso3} {version} 02_working/_split/{iso3}/00b_new/*.parquet --admin1-field {column}`,
+     with the source column naming each unit's state or province. The
+     source replaces all of `{iso3}`. split lists each other code the
+     source subdivides, with that code's admin1 units and how much of each
+     the source covers.
 
-     - One code listed and nothing copied: rerun with `--write` without
-       asking.
-     - Otherwise: show the list, then rerun with `--write` once the user
-       confirms.
+     - No other code listed: rerun with `--write` without asking.
+     - Otherwise: for each listed code, show its units and ask which ones
+       the source updates, then rerun with
+       `--write --replace {admin1 codes}` (e.g. `--replace XJK.004`). The
+       other units keep their previous geometry and codes.
 
-     `--write` creates one folder per code, such as `02_working/pak/v02/`
-     and `02_working/xjk/v02/`. Run the stages in each folder separately.
-   - `01_inputs/` is empty and `02_working/` has no country folders: ask
-     the user which country to start, or point them to `01_inputs/`.
+     `--write` creates one folder per updated code, such as
+     `02_working/ind/v02/` and `02_working/xjk/v02/`. Run the stages in
+     each folder separately.
+   - `01_inputs/` is empty and `02_working/` has no country folders
+     (`_split/` doesn't count): ask the user which country to start, or
+     point them to `01_inputs/`.
    - `01_inputs/` is empty and exactly one country folder exists: ask the
      user to confirm they want to continue it.
    - `01_inputs/` is empty and multiple country folders exist: ask which
@@ -243,13 +247,16 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    incompatible with CC BY-IGO.
 3. [Edge matching](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/3-edge/how-to.md)
 
-   When `02_working/{iso3}/{version}/carried.json` lists admin1 codes, the
-   source replaces only part of this adm0 code. Write the reference admin0
-   with `uv run <skill-dir>/scripts/locations.py outline {iso3} {version}`,
+   In a folder for another adm0 code (its `metadata.json` holds only
+   `adm0_names`, as in `xjk/`), write the reference admin0 with
+   `uv run <skill-dir>/scripts/locations.py outline {iso3} {version}`,
    the outline of the units the source replaces, instead of taking one as
-   below. After `edge-match`, add the copied units to its output with
-   `uv run <skill-dir>/scripts/locations.py append {output} {iso3} {version} --code-field {code column template, e.g. adm{n}_code}`
-   before measuring dropped units.
+   below. After `edge-match` and measuring dropped units, run
+   `uv run <skill-dir>/scripts/locations.py append {output} {iso3} {version} --code-field {code column template, e.g. adm{n}_code}`,
+   which adds the kept units, then `schema-fill` its
+   `{output stem}_snapshot.parquet` into
+   `03_edge_matching/{iso3}_admin{N}.parquet`, N being the deepest level in
+   `00a_old/`, with the same templates. Stage 4 codes that file.
 
    Take the reference admin0 from the admin0 file in `00_shared/` (ask
    which when there are several), which may cover many countries, else
@@ -292,7 +299,10 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    the base-level file in `00a_old/` when present. Then:
 
    - `00a_old/` codes are P-codes in the dotted ISO3 format
-     (`MLI.001.012`): `code-update`, with that file as OLD. Before
+     (`MLI.001.012`), or repeat the adm0 code at every level (`XAP`, an
+     undivided area, which also needs
+     `--root-code {ISO3} --delimiter . --min-width 3`): `code-update`, with
+     that file as OLD. Before
      accepting the result, review the changelog's `modified` rows with the
      user. `--tau-same` (default 0.98) sets how closely a unit must keep
      its OLD shape to keep its code, and the changelog's `similarity`
@@ -348,7 +358,9 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    as is, or rerun `edge-match` on it with the same admin0, overwriting
    the stage 3 output, and package that.
 
-   After packaging, run `uv run <skill-dir>/scripts/metadata.py {iso3} {version}`
+   After packaging, except in a folder for another adm0 code (say it was
+   skipped in the summary), run
+   `uv run <skill-dir>/scripts/metadata.py {iso3} {version}`
    with `--code-field adm{n}_pcode`, from the workspace root. It
    writes `06_packaging/{iso3}_metadata.csv` and `{iso3}_metadata.parquet`
    with the
