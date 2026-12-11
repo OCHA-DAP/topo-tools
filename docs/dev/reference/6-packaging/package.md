@@ -93,6 +93,8 @@ sidebar:
   generic per-role columns, not template-named ones.
 - `depth_column` (CLI: `--depth-column`, default `level`) MUST be passed
   to `package-polygons`, `package-points` and `package-lines`.
+- `reference_lines` (CLI: `--reference-lines`) MUST be passed to
+  `package-lines` only.
 
 ## Examples
 

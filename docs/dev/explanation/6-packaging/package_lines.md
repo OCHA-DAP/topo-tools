@@ -115,6 +115,19 @@ fixed output column names (`left_fid`, `right_fid`, `geom`), raising
 duplicate; the fid check (step 7) runs before `left_fid`/`right_fid` are
 dropped (step 8).
 
+## Reference lines (`_03_reference`)
+
+A reference built from the same polygons, such as an HDX COD-AB
+`adminlines` layer, holds what the input can't: the neighbour beyond the
+outline and each line's type. Its geometry is used only to match and to
+place breaks, so the output keeps the input's own vertices and every line
+still meets the polygons and its neighbours exactly. Matching allows
+`2 * SNAP_TOLERANCE` because the reference and the input are each snapped
+separately, so a vertex can sit one snap off on each side. Snapping each
+break to the nearest vertex absorbs slivers a reference leaves at a corner,
+and duplicate removal covers a reference that stores a shared line once in
+each direction.
+
 ## Portolan-scale profiling
 
 The real target scale for this tool, `--debug` off, `threads=4`, Apple
