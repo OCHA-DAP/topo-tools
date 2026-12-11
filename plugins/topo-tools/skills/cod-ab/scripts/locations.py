@@ -97,6 +97,9 @@ def _load_overlaps(
                 ST_Area_Spheroid(ST_Intersection(n.geom, a.geom)) AS area
             FROM n_{k} n JOIN a1 a ON {_overlaps("n", "a")}
             WHERE ST_Intersects(n.geom, a.geom);
+            CREATE TABLE best_{k} AS
+            SELECT rid, arg_max(adm1_pcode, area) AS adm1_pcode
+            FROM ov_{k} GROUP BY rid;
         """)
 
 
@@ -137,9 +140,6 @@ def _load_tables(
         con.execute(f"""
             CREATE TABLE src_{k} AS
             SELECT row_number() OVER () AS rid, * FROM read_parquet({_sql_str(path)});
-            CREATE TABLE best_{k} AS
-            SELECT rid, arg_max(adm1_pcode, area) AS adm1_pcode
-            FROM ov_{k} GROUP BY rid;
         """)
 
 
@@ -151,10 +151,12 @@ def _write_location(  # noqa: PLR0913
     levels: dict[int, Path],
     new: list[Path],
     counts: list[int],
+    input_version: tuple[str, str],
 ) -> None:
     """Write one location's 00a_old/, 00b_new/ and carried.json."""
     loc = code.lower()
-    loc_version = _version(con, code)
+    iso3, version = input_version
+    loc_version = version if loc == iso3 else _version(con, code)
     root = Path("02_working") / loc / loc_version
     (root / "00a_old").mkdir(parents=True, exist_ok=True)
     (root / "00b_new").mkdir(parents=True, exist_ok=True)
@@ -200,10 +202,28 @@ def split(iso3: str, version: str, new: list[Path], *, write: bool) -> None:
         for kind in ("replaced", "carried"):
             for adm1, name, cover in entry[kind]:
                 log.info("  %s %s %s (%.0f%% covered)", kind, adm1, name, cover * 100)
+    replaced = ", ".join(
+        _sql_str(adm1) for e in proposal.values() for adm1, _, _ in e["replaced"]
+    )
+    for k, path in enumerate(new):
+        (left,) = con.execute(f"""
+            SELECT count(*) FROM n_{k} n LEFT JOIN best_{k} b USING (rid)
+            WHERE b.adm1_pcode IS NULL OR b.adm1_pcode NOT IN ({replaced})
+        """).fetchall()[0]
+        if left:
+            log.warning("%s: %s source units match no replaced unit", path, left)
     if write:
         _load_tables(con, levels, new)
         for code, entry in proposal.items():
-            _write_location(con, code, entry, levels=levels, new=new, counts=counts)
+            _write_location(
+                con,
+                code,
+                entry,
+                levels=levels,
+                new=new,
+                counts=counts,
+                input_version=(iso3, version),
+            )
 
 
 def _columns(con: duckdb.DuckDBPyConnection, path: Path) -> list[str]:
@@ -277,6 +297,16 @@ def append(stage3: Path, loc: str, version: str, code_field: str | None) -> None
         CREATE TABLE kept AS
         SELECT {shared} FROM read_parquet({_sql_str(src)})
         WHERE adm1_pcode IN ({included});
+    """)
+    (present,) = con.execute(f"""
+        SELECT count(*) FROM kept k
+        WHERE EXISTS (SELECT 1 FROM read_parquet({_sql_str(stage3)}) s
+                      WHERE ST_Equals(s.geometry, k.geometry))
+    """).fetchall()[0]
+    if present:
+        log.info("%s already holds %s carried units, skipped.", stage3, present)
+        return
+    con.execute(f"""
         CREATE TABLE out AS
         SELECT * FROM read_parquet({_sql_str(stage3)}) UNION ALL BY NAME FROM kept;
         COPY out TO {_sql_str(stage3)} ({_COPY_OPTIONS});
