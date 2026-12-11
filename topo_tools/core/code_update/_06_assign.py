@@ -38,6 +38,7 @@ _REASONS = {
     ("merge", "new"): "formed by merging OLD units, new code assigned",
     ("complex", "new"): "formed by a complex N:M change, new code assigned",
 }
+_ROOT_CODED_REASON = "level 1 code repeated the root code, numbered code assigned"
 _COLLIDED_REASON = (
     "moved under a new parent where its code is already taken, new code assigned"
 )
@@ -219,26 +220,29 @@ def main(  # noqa: C901, PLR0913, PLR0915
 
     def retained_code(a_fid: int, b_fid: int) -> str:
         old_code, parent = old_code_by_fid[a_fid], new_parent_code(b_fid)
-        # An undivided unit repeats its parent's code (the root's at level 1).
-        old_parent = (
-            fmt.root_code if prev_level is None else old_parent_by_fid.get(a_fid)
-        )
-        if old_code == old_parent:
+        # An undivided unit repeats its parent's code at every finer level.
+        if old_code == old_parent_by_fid.get(a_fid):
             return parent
         return rewrite_child_code(old_code, parent, fmt)
 
+    # A level 1 code repeating the root (XAP for admin0 XAP) gets a numbered one.
+    root_coded = {
+        cluster_id
+        for cluster_id, c in clusters.items()
+        if prev_level is None and c["a"] and old_code_by_fid[c["a"][0]] == fmt.root_code
+    }
     # A code kept as-is wins; a rewritten one that repeats any OLD code or an
     # earlier rewrite (a unit moved under a new parent) gets a new code.
     rewritten = {
         cluster_id: retained_code(c["a"][0], c["b"][0])
         for cluster_id, c in clusters.items()
-        if c["class"] in retain_classes
+        if c["class"] in retain_classes and cluster_id not in root_coded
     }
     collided = _collisions(
         rewritten,
         {k: old_code_by_fid[clusters[k]["a"][0]] for k in rewritten},
         old_codes,
-    )
+    ) | {k for k in root_coded if clusters[k]["class"] in retain_classes}
 
     for cluster_id, c in clusters.items():
         rel, a_fids, b_fids = c["class"], c["a"], c["b"]
@@ -358,7 +362,13 @@ def main(  # noqa: C901, PLR0913, PLR0915
                 "class": rel,
                 "match_method": pair_method.get((a_fid, b_fid)),
                 "similarity": _best_similarity([(a_fid, b_fid)], pair_iou),
-                "reason": _COLLIDED_REASON if cluster_id in collided else None,
+                "reason": (
+                    _ROOT_CODED_REASON
+                    if cluster_id in root_coded
+                    else _COLLIDED_REASON
+                    if cluster_id in collided
+                    else None
+                ),
             }
             continue
 

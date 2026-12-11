@@ -662,8 +662,8 @@ def test_filled_down_new_units_repeat_their_parents_code(tmp_path):
     ]
 
 
-def test_undivided_root_takes_new_districts(tmp_path):
-    """An admin1 unit repeating the root code keeps it when it gains districts."""
+def test_admin1_repeating_the_root_gets_a_numbered_code(tmp_path):
+    """An admin1 code repeating admin0 (XX) becomes XX.001, districts under it."""
     old_path, new_path = tmp_path / "old.parquet", tmp_path / "new.parquet"
     _write_synthetic(
         old_path,
@@ -703,8 +703,8 @@ def test_undivided_root_takes_new_districts(tmp_path):
     )
 
     assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [
-        ("XX", "XX.001"),
-        ("XX", "XX.002"),
+        ("XX.001", "XX.001.001"),
+        ("XX.001", "XX.001.002"),
     ]
 
 
