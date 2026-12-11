@@ -662,6 +662,52 @@ def test_filled_down_new_units_repeat_their_parents_code(tmp_path):
     ]
 
 
+def test_undivided_root_takes_new_districts(tmp_path):
+    """An admin1 unit repeating the root code keeps it when it gains districts."""
+    old_path, new_path = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    _write_synthetic(
+        old_path,
+        [
+            {
+                "adm1_code": "XX",
+                "adm1_name": "Area",
+                "adm2_code": "XX",
+                "adm2_name": "Area",
+                "wkt": "POLYGON((0 0, 2 0, 2 1, 0 1, 0 0))",
+            }
+        ],
+    )
+    _write_synthetic(
+        new_path,
+        [
+            {
+                "adm1_code": "12",
+                "adm1_name": "Area",
+                "adm2_code": code,
+                "adm2_name": code,
+                "wkt": _square(x, 0),
+            }
+            for x, code in [(0, "A"), (1, "B")]
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path,
+        new_path,
+        output_path,
+        tmp_path / "changelog.csv",
+        root_code="XX",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES_AB,
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [
+        ("XX", "XX.001"),
+        ("XX", "XX.002"),
+    ]
+
+
 def test_code_under_two_parents_is_retained(tmp_path):
     """An OLD code repeated under two parents keeps its code."""
     rows = [

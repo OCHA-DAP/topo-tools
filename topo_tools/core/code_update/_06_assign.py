@@ -219,8 +219,11 @@ def main(  # noqa: C901, PLR0913, PLR0915
 
     def retained_code(a_fid: int, b_fid: int) -> str:
         old_code, parent = old_code_by_fid[a_fid], new_parent_code(b_fid)
-        # An undivided unit repeats its parent's code at every finer level.
-        if old_code == old_parent_by_fid.get(a_fid):
+        # An undivided unit repeats its parent's code (the root's at level 1).
+        old_parent = (
+            fmt.root_code if prev_level is None else old_parent_by_fid.get(a_fid)
+        )
+        if old_code == old_parent:
             return parent
         return rewrite_child_code(old_code, parent, fmt)
 
