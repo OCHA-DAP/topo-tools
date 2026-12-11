@@ -373,15 +373,12 @@ def _kept_columns(
 
 
 def append(stage3: Path, loc: str, version: str, code_field: str | None) -> None:
-    """Write the stage 3 file plus the kept units, at full depth, to *_snapshot.
+    """Write the stage 3 file plus any kept units, with the previous depth's columns.
 
     code_field (e.g. adm{n}_code) gets each kept unit's adm{n}_pcode.
     """
     root = _WORKING / loc / version
     kept = _kept(root)
-    if not kept:
-        log.info("No kept units for %s.", loc)
-        return
     con = _connect()
     old = _level_files(root / "00a_old", loc)
     src = old[max(old)]
