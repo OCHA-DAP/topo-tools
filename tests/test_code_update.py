@@ -580,6 +580,234 @@ def test_undelimited_codes_retained_with_names_only_level(tmp_path):
     assert all(r["code_outcome"] == "retained" for r in rows)
 
 
+def test_undivided_unit_keeps_its_parents_code(tmp_path):
+    """A unit whose code repeats its parent's code at a finer level keeps it."""
+    rows = [
+        {
+            "adm1_code": "XX.001",
+            "adm1_name": "North",
+            "adm2_code": code,
+            "adm2_name": name,
+            "wkt": _square(i, 0),
+        }
+        for i, (code, name) in enumerate([("XX.001.001", "A"), ("XX.001.002", "B")])
+    ] + [
+        {
+            "adm1_code": "XX.002",
+            "adm1_name": "South",
+            "adm2_code": "XX.002",
+            "adm2_name": "South",
+            "wkt": _square(0, 1),
+        }
+    ]
+    old_path = tmp_path / "old.parquet"
+    _write_synthetic(old_path, rows)
+    output_path = tmp_path / "new_coded.parquet"
+    changelog_path = tmp_path / "changelog.csv"
+    code_update(old_path, old_path, output_path, changelog_path, **_TEMPLATES_AB)
+
+    assert _fetch(output_path, "adm2_code", "adm2_code") == [
+        ("XX.001.001",),
+        ("XX.001.002",),
+        ("XX.002",),
+    ]
+
+
+def test_filled_down_new_units_repeat_their_parents_code(tmp_path):
+    """New units filled down from their parent, same code and name, repeat it."""
+
+    def rect(x0, x1):
+        return f"POLYGON(({x0} 1, {x1} 1, {x1} 2, {x0} 2, {x0} 1))"
+
+    def row(a1, n1, a2, n2, wkt):
+        return {
+            "adm1_code": a1,
+            "adm1_name": n1,
+            "adm2_code": a2,
+            "adm2_name": n2,
+            "wkt": wkt,
+        }
+
+    kept = [
+        row("XX.001", "Glacier", "XX.001", "Glacier", _square(0, 0)),
+        row("XX.002", "West", "XX.002.001", "A", _square(1, 0)),
+        row("XX.002", "West", "XX.002.002", "B", _square(2, 0)),
+    ]
+    old_path, new_path = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    _write_synthetic(
+        old_path, [*kept, row("XX.004", "East", "XX.004", "East", rect(0, 3))]
+    )
+    _write_synthetic(
+        new_path,
+        [
+            *kept,
+            # District 1 shares its state's code by coincidence, not by fill-down.
+            row("1", "Jammu", "1", "Anantnag", rect(0, 0.75)),
+            row("1", "Jammu", "3", "Budgam", rect(0.75, 1.5)),
+            row("2", "Ladakh", "2", "Ladakh", rect(1.5, 3)),
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path, new_path, output_path, tmp_path / "changelog.csv", **_TEMPLATES_AB
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [
+        ("XX.001", "XX.001"),
+        ("XX.002", "XX.002.001"),
+        ("XX.002", "XX.002.002"),
+        ("XX.005", "XX.005.001"),
+        ("XX.005", "XX.005.002"),
+        ("XX.006", "XX.006"),
+    ]
+
+
+def test_admin1_repeating_the_root_gets_a_numbered_code(tmp_path):
+    """An admin1 code repeating admin0 (XX) becomes XX.001, districts under it."""
+    old_path, new_path = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    _write_synthetic(
+        old_path,
+        [
+            {
+                "adm1_code": "XX",
+                "adm1_name": "Area",
+                "adm2_code": "XX",
+                "adm2_name": "Area",
+                "wkt": "POLYGON((0 0, 2 0, 2 1, 0 1, 0 0))",
+            }
+        ],
+    )
+    _write_synthetic(
+        new_path,
+        [
+            {
+                "adm1_code": "12",
+                "adm1_name": "Area",
+                "adm2_code": code,
+                "adm2_name": code,
+                "wkt": _square(x, 0),
+            }
+            for x, code in [(0, "A"), (1, "B")]
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path,
+        new_path,
+        output_path,
+        tmp_path / "changelog.csv",
+        root_code="XX",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES_AB,
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [
+        ("XX.001", "XX.001.001"),
+        ("XX.001", "XX.001.002"),
+    ]
+
+
+def test_undivided_admin1_repeating_the_root_keeps_it(tmp_path):
+    """An undivided admin1 repeating admin0 (XX at every level) stays XX."""
+    old_path = tmp_path / "old.parquet"
+    _write_synthetic(
+        old_path,
+        [
+            {
+                "adm1_code": "XX",
+                "adm1_name": "Area",
+                "adm2_code": "XX",
+                "adm2_name": "Area",
+                "wkt": _square(0, 0),
+            }
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path,
+        old_path,
+        output_path,
+        tmp_path / "changelog.csv",
+        root_code="XX",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES_AB,
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [("XX", "XX")]
+
+
+def test_removed_admin1_repeating_the_root_is_retired(tmp_path):
+    """A removed admin1 repeating admin0 is retired without a crash."""
+    old_path, new_path = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    _write_synthetic(
+        old_path,
+        [
+            {
+                "adm1_code": "XX",
+                "adm1_name": "Area",
+                "adm2_code": "XX",
+                "adm2_name": "Area",
+                "wkt": _square(0, 0),
+            }
+        ],
+    )
+    _write_synthetic(
+        new_path,
+        [
+            {
+                "adm1_code": "1",
+                "adm1_name": "Else",
+                "adm2_code": "1",
+                "adm2_name": "Else",
+                "wkt": _square(5, 5),
+            }
+        ],
+    )
+    output_path = tmp_path / "new_coded.parquet"
+    code_update(
+        old_path,
+        new_path,
+        output_path,
+        tmp_path / "changelog.csv",
+        root_code="XX",
+        delimiter=".",
+        min_width=3,
+        **_TEMPLATES_AB,
+    )
+
+    assert _fetch(output_path, "adm1_code, adm2_code", "adm2_code") == [
+        ("XX.001", "XX.001")
+    ]
+
+
+def test_code_under_two_parents_is_retained(tmp_path):
+    """An OLD code repeated under two parents keeps its code."""
+    rows = [
+        {
+            "adm1_code": a1,
+            "adm1_name": n1,
+            "adm2_code": a2,
+            "adm2_name": n2,
+            "wkt": _square(x, y),
+        }
+        for a1, n1, a2, n2, x, y in [
+            ("XX.001", "N", "XX.001.001", "A", 0, 0),
+            ("XX.002", "S", "XX.001.001", "A", 0, 1),
+            ("XX.002", "S", "XX.002.001", "B", 1, 1),
+        ]
+    ]
+    old_path = tmp_path / "old.parquet"
+    _write_synthetic(old_path, rows)
+    changelog_path = tmp_path / "changelog.csv"
+    code_update(
+        old_path, old_path, tmp_path / "out.parquet", changelog_path, **_TEMPLATES_AB
+    )
+
+    assert all(r["code_outcome"] == "retained" for r in _read_changelog(changelog_path))
+
+
 def test_split_never_reuses_a_retired_number(tmp_path):
     """A split unit's code is retired; its children number above it, not into it."""
     old_rows = [

@@ -38,6 +38,7 @@ _REASONS = {
     ("merge", "new"): "formed by merging OLD units, new code assigned",
     ("complex", "new"): "formed by a complex N:M change, new code assigned",
 }
+_ROOT_CODED_REASON = "level 1 code repeated the root code, numbered code assigned"
 _COLLIDED_REASON = (
     "moved under a new parent where its code is already taken, new code assigned"
 )
@@ -67,6 +68,50 @@ def _fetch_dict(
 ) -> dict:
     rows = conn.execute(f'SELECT "{key_col}", "{val_col}" FROM "{table}"').fetchall()
     return dict(rows)
+
+
+def _parent_codes(
+    conn: DuckDBPyConnection, table: str, side: SideLevels, prev_level: int | None
+) -> dict:
+    """Each unit's parent code, or {} when dissolve dropped the parent column."""
+    return {
+        fid: code
+        for fid, (code, _) in _identities(conn, table, side, prev_level).items()
+    }
+
+
+def _identities(
+    conn: DuckDBPyConnection, table: str, side: SideLevels, level: int | None
+) -> dict[int, tuple]:
+    """Each unit's (code, name) at level, or {} when dissolve dropped a column."""
+    # Dissolve drops a coarser level's columns when one code sits under several parents.
+    columns = {r[0] for r in conn.execute(f'DESCRIBE "{table}"').fetchall()}
+    if level is None or side.columns[level] not in columns:
+        return {}
+    name = side.names[level] if side.names[level] in columns else None
+    rows = conn.execute(f"""--sql
+        SELECT fid, "{side.columns[level]}", {f'"{name}"' if name else "NULL"}
+        FROM "{table}"
+    """).fetchall()
+    return {fid: (code, unit_name) for fid, code, unit_name in rows}
+
+
+def _subdivided_codes(
+    conn: DuckDBPyConnection, table: str, side: SideLevels, level: int
+) -> set:
+    """Level codes with a next-level unit that isn't a filled-down copy of them."""
+    if level + 1 not in side.columns:
+        return set()
+    code, child = side.columns[level], side.columns[level + 1]
+    differs = f'"{child}" IS DISTINCT FROM "{code}"'
+    name, child_name = side.names.get(level), side.names.get(level + 1)
+    if name and child_name:
+        differs += f' OR "{child_name}" IS DISTINCT FROM "{name}"'
+    rows = conn.execute(f"""--sql
+        SELECT DISTINCT "{code}" FROM "{table}"
+        WHERE "{child}" IS NOT NULL AND ({differs})
+    """).fetchall()
+    return {r[0] for r in rows}
 
 
 def _reduce_match_methods(
@@ -187,20 +232,43 @@ def main(  # noqa: C901, PLR0913, PLR0915
     level_new_codes: dict[int, str] = {}
 
     old_codes = {c for c in old_code_by_fid.values() if c is not None}
+    old_parent_by_fid = _parent_codes(conn, f"{name}_dsl_{n}_a", side_a, prev_level)
+    new_parent_by_fid = _identities(conn, f"{name}_dsl_{n}_b", side_b, prev_level)
+    new_own_by_fid = _identities(conn, f"{name}_dsl_{n}_b", side_b, n)
+
+    def retained_code(a_fid: int, b_fid: int) -> str:
+        old_code, parent = old_code_by_fid[a_fid], new_parent_code(b_fid)
+        # An undivided unit repeats its parent's code (the root's at level 1).
+        if old_code == old_parent_by_fid.get(a_fid) or (
+            prev_level is None and old_code == fmt.root_code
+        ):
+            return parent
+        return rewrite_child_code(old_code, parent, fmt)
+
+    # A level 1 code repeating the root (XAP for admin0 XAP) gets a numbered one
+    # once its NEW unit is subdivided.
+    subdivided = _subdivided_codes(conn, f"{name}_b_01", side_b, n)
+    root_coded = {
+        cluster_id
+        for cluster_id, c in clusters.items()
+        if prev_level is None
+        and c["a"]
+        and c["b"]
+        and old_code_by_fid[c["a"][0]] == fmt.root_code
+        and new_own_by_fid.get(c["b"][0], (None,))[0] in subdivided
+    }
     # A code kept as-is wins; a rewritten one that repeats any OLD code or an
     # earlier rewrite (a unit moved under a new parent) gets a new code.
     rewritten = {
-        cluster_id: rewrite_child_code(
-            old_code_by_fid[c["a"][0]], new_parent_code(c["b"][0]), fmt
-        )
+        cluster_id: retained_code(c["a"][0], c["b"][0])
         for cluster_id, c in clusters.items()
-        if c["class"] in retain_classes
+        if c["class"] in retain_classes and cluster_id not in root_coded
     }
     collided = _collisions(
         rewritten,
         {k: old_code_by_fid[clusters[k]["a"][0]] for k in rewritten},
         old_codes,
-    )
+    ) | {k for k in root_coded if clusters[k]["class"] in retain_classes}
 
     for cluster_id, c in clusters.items():
         rel, a_fids, b_fids = c["class"], c["a"], c["b"]
@@ -320,7 +388,13 @@ def main(  # noqa: C901, PLR0913, PLR0915
                 "class": rel,
                 "match_method": pair_method.get((a_fid, b_fid)),
                 "similarity": _best_similarity([(a_fid, b_fid)], pair_iou),
-                "reason": _COLLIDED_REASON if cluster_id in collided else None,
+                "reason": (
+                    _ROOT_CODED_REASON
+                    if cluster_id in root_coded
+                    else _COLLIDED_REASON
+                    if cluster_id in collided
+                    else None
+                ),
             }
             continue
 
@@ -345,6 +419,16 @@ def main(  # noqa: C901, PLR0913, PLR0915
         msg = f"unexpected relationship_class {rel!r}"
         raise ValueError(msg)
 
+    # A filled-down NEW unit repeats its parent's code and name, so takes its code.
+    repeated = {
+        k: p
+        for k, p in new_batch
+        if (b := new_batch_meta[k]["b_fid"]) in new_parent_by_fid
+        and new_own_by_fid.get(b) == new_parent_by_fid[b]
+    }
+    new_batch = [(k, p) for k, p in new_batch if k not in repeated]
+
+    assigned: dict[str, str] = dict(repeated)
     if new_batch:
         staging = f"{name}_assign_{n}_new"
         conn.execute(f"""--sql
@@ -369,30 +453,30 @@ def main(  # noqa: C901, PLR0913, PLR0915
             existing_codes=retained_codes
             + [c for c in old_code_by_fid.values() if c is not None],
         )
-        assigned = dict(
+        assigned.update(
             conn.execute(f'SELECT fid_key, code_val FROM "{staging}"').fetchall()
         )
         conn.execute(f'DROP TABLE IF EXISTS "{staging}"')
 
-        for fid_key, new_code in assigned.items():
-            meta = new_batch_meta[fid_key]
-            level_new_codes[meta["b_fid"]] = new_code
-            changelog.append(
-                ChangeRow(
-                    level=n,
-                    old_code=meta["old_code"],
-                    old_name=meta["old_name"],
-                    new_code=new_code,
-                    new_name=new_name_by_fid.get(meta["b_fid"]),
-                    relationship_class=meta["class"],
-                    cluster_id=meta["cluster_id"],
-                    match_method=meta["match_method"],
-                    similarity=meta.get("similarity"),
-                    code_outcome="new",
-                    reason=meta.get("reason") or _REASONS[(meta["class"], "new")],
-                    predecessor_code=meta["predecessor"],
-                    b_fid=meta["b_fid"],
-                )
+    for fid_key, new_code in assigned.items():
+        meta = new_batch_meta[fid_key]
+        level_new_codes[meta["b_fid"]] = new_code
+        changelog.append(
+            ChangeRow(
+                level=n,
+                old_code=meta["old_code"],
+                old_name=meta["old_name"],
+                new_code=new_code,
+                new_name=new_name_by_fid.get(meta["b_fid"]),
+                relationship_class=meta["class"],
+                cluster_id=meta["cluster_id"],
+                match_method=meta["match_method"],
+                similarity=meta.get("similarity"),
+                code_outcome="new",
+                reason=meta.get("reason") or _REASONS[(meta["class"], "new")],
+                predecessor_code=meta["predecessor"],
+                b_fid=meta["b_fid"],
             )
+        )
 
     new_code_by_fid[n] = level_new_codes

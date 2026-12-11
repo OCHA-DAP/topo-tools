@@ -103,7 +103,7 @@ parent codes:
 
 | `relationship_class` | outcome |
 |---|---|
-| `unchanged`, `renamed` | code retained: `rewrite_child_code()` reattaches the OLD code's own tail onto the unit's (possibly new) parent prefix |
+| `unchanged`, `renamed` | code kept: the unit's own last part goes after its parent's current code (`XJK.002.001` stays `XJK.002.001` under `XJK.002`). A unit that reuses its parent's code because it isn't subdivided (`XJK.004` at admin1 and admin2) keeps reusing it. |
 | `modified` | without a delimiter, code retained as for `unchanged`; with one, as for `relocated` |
 | `relocated` | new code assigned under the re-derived parent; `predecessor_code` is the one linked OLD code |
 | `created` | new code assigned; `predecessor_code` is `NULL` |
@@ -118,6 +118,13 @@ parent codes:
   numbered in the order of `core.code.cascade_sort_keys()` over NEW's own
   level column, name column and its numbered siblings, as `code-create`
   sorts them (see `docs/adr/0161`).
+- A new unit whose NEW code equals its NEW parent's code (a level filled
+  down, as `schema-fill` writes) MUST take its parent's new code instead
+  of a number (`XJK.005` at admin1 and admin2).
+- An OLD level 1 code equal to the root code (`XAP` under admin0 `XAP`)
+  MUST keep it while its NEW unit has no level 2 units of its own, and
+  MUST get the next numbered code (`XAP.001`) once it has, with the OLD
+  code in the changelog.
 - Without a delimiter, when the next number above the parent's highest
   code doesn't fit the level's width, new codes MUST continue above its
   highest code below the top 10% of the range (`90` at width 2, `900` at
