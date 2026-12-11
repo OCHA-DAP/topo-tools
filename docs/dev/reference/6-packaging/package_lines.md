@@ -87,9 +87,8 @@ sidebar:
   count and the uncovered metres.
 - Each exterior row MUST be cut where one matching line ends and the next
   begins, at the nearer of the row's own two vertices on either side of
-  that break, logging a warning
-  with the distance when a break moves more than `2 * SNAP_TOLERANCE`. A
-  piece left with no length MUST be dropped. Every piece keeps the row's
+  that break, logging a warning with the distance when a break moves more
+  than `2 * SNAP_TOLERANCE`. A piece left with no length MUST be dropped. Every piece keeps the row's
   own vertices, `a_*` and depth, and takes `b_*` from its reference line's
   side whose code isn't the row's.
 - Every reference column the output lacks, other than `fid` and the depth
