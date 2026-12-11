@@ -17,6 +17,7 @@ import logging
 import re
 import sys
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path
 
 import duckdb
@@ -154,13 +155,23 @@ def convert_layer(  # noqa: PLR0913
     log.info("  %s: %s features", dst.name, f"{total:,}")
 
 
-def to_parquet(src: Path, dst_dir: Path, encoding: str | None = None) -> None:
-    """Convert every layer of src to GeoParquet, raising on a feature-count mismatch."""
+def to_parquet(
+    src: Path,
+    dst_dir: Path,
+    encoding: str | None = None,
+    layers: Iterable[str] | None = None,
+) -> None:
+    """Convert src's layers (all, or `layers`) to GeoParquet, checking counts."""
     dst_dir.mkdir(parents=True, exist_ok=True)
     con = _connect()
     is_gdb = src.suffix.lower() == ".gdb"
     meta = {} if is_gdb else _source_layers(con, src)
-    layers = get_layers(src) if is_gdb else list(meta)
+    wanted = None if layers is None else set(layers)
+    layers = [
+        layer
+        for layer in (get_layers(src) if is_gdb else list(meta))
+        if wanted is None or layer in wanted
+    ]
     mismatches = []
     for layer in layers:
         stem = layer if len(layers) > 1 or is_gdb else src.stem
