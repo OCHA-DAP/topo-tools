@@ -49,8 +49,15 @@ jobs:
             base="${{ github.event.before }}"
             git fetch -q --depth=1 origin "$base" || base=
           fi
+          # A release bump changes only version lines in pyproject.toml and uv.lock.
+          bump_only() {
+            ! git diff -U0 "$base" HEAD -- pyproject.toml uv.lock |
+              grep -E '^[+-][^+-]' | grep -qvE '^[+-]version = "[^"]*"$'
+          }
           if [ -z "$base" ] || git diff --name-only "$base" HEAD |
-            grep -qE '^(topo_tools/|tests/|pyproject\.toml$|uv\.lock$|\.github/workflows/ci\.yml$)'; then
+            grep -qE '^(topo_tools/|tests/|\.github/workflows/ci\.yml$)' ||
+            { git diff --name-only "$base" HEAD | grep -qE '^(pyproject\.toml|uv\.lock)$' &&
+              ! bump_only; }; then
             echo code=true >> "$GITHUB_OUTPUT"
           fi
 
