@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-12
+
 ### Added
 
 - `package-lines` and `package` take `--reference-lines`, a line layer such
@@ -1278,7 +1280,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.5...v0.27.0
 [0.26.5]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.4...v0.26.5
 [0.26.4]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.3...v0.26.4
