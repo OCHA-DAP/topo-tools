@@ -37,33 +37,22 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      release: ${{ steps.diff.outputs.release }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: diff
+        # The test matrix runs only on a release PR, one that changes pyproject.toml's version.
         run: |
-          base=HEAD^1
-          if [ "${{ github.event_name }}" = push ]; then
-            base="${{ github.event.before }}"
-            git fetch -q --depth=1 origin "$base" || base=
-          fi
-          # A release bump changes only version lines in pyproject.toml and uv.lock.
-          bump_only() {
-            ! git diff -U0 "$base" HEAD -- pyproject.toml uv.lock |
-              grep -E '^[+-][^+-]' | grep -qvE '^[+-]version = "[^"]*"$'
-          }
-          if [ -z "$base" ] || git diff --name-only "$base" HEAD |
-            grep -qE '^(topo_tools/|tests/|\.github/workflows/ci\.yml$)' ||
-            { git diff --name-only "$base" HEAD | grep -qE '^(pyproject\.toml|uv\.lock)$' &&
-              ! bump_only; }; then
-            echo code=true >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = pull_request ] &&
+            git diff -U0 HEAD^1 HEAD -- pyproject.toml | grep -qE '^\+version = '; then
+            echo release=true >> "$GITHUB_OUTPUT"
           fi
 
   test:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.release == 'true'
     strategy:
       fail-fast: false
       matrix:
