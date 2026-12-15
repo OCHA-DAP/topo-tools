@@ -95,6 +95,9 @@ sidebar:
   to `package-polygons`, `package-points` and `package-lines`.
 - `reference_lines` (CLI: `--reference-lines`) MUST be passed to
   `package-lines` only.
+- `reference_points` (CLI: `--reference-points`) MUST be passed to
+  `package-points` with `block`, its issues report written beside the
+  other reports as `{stem}_points_issues.parquet`.
 
 ## Examples
 

@@ -726,6 +726,22 @@ def package_polygons(  # noqa: PLR0913, PLR0917
     help="Name of the added column holding each point's admin level.",
 )
 @click.option(
+    "--reference-points",
+    envvar="REFERENCE_POINTS",
+    default=None,
+    help="Point layer, such as an HDX adminpoints layer, whose points replace the "
+    "generated ones. Each is matched to its unit by code and level. A point on its "
+    "unit's centroid or at the generated spot is left out, and the placement "
+    "column says which points were supplied. Problems go to an issues report "
+    "beside OUTPUT_FILE.",
+)
+@click.option(
+    "--no-block",
+    envvar="NO_BLOCK",
+    is_flag=True,
+    help="Write the points even when --reference-points has error rows.",
+)
+@click.option(
     "--overwrite",
     envvar="OVERWRITE",
     type=bool,
@@ -758,7 +774,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
 @click.option(
     "--step",
     envvar="STEP",
-    type=click.Choice(["inputs", "points", "outputs"]),
+    type=click.Choice(["inputs", "points", "reference", "outputs"]),
     default=None,
     help="Run only this step of the tool, for debugging.",
 )
@@ -768,6 +784,8 @@ def package_points(  # noqa: PLR0913, PLR0917
     name_field: str | None,
     code_field: str | None,
     depth_column: str,
+    reference_points: str | None,
+    no_block: bool,  # noqa: FBT001
     overwrite: bool,  # noqa: FBT001
     threads: int | None,
     debug: bool,  # noqa: FBT001
@@ -783,6 +801,10 @@ def package_points(  # noqa: PLR0913, PLR0917
     \b
     Examples:
       topo-tools package-points admin3.geojson
+
+    \b
+      # Keep the publisher's own points where they are placed by hand
+      topo-tools package-points admin3.parquet --reference-points points.parquet
     """
     logger.info("--debug=%s", debug)
     try:
@@ -792,6 +814,8 @@ def package_points(  # noqa: PLR0913, PLR0917
             name_field,
             code_field,
             depth_column=depth_column,
+            reference_points=reference_points,
+            block=not no_block,
             threads=threads,
             tmp_dir=tmp_dir,
             overwrite=overwrite,
@@ -979,6 +1003,14 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "as line_type.",
 )
 @click.option(
+    "--reference-points",
+    envvar="REFERENCE_POINTS",
+    default=None,
+    help="Point layer, such as an HDX adminpoints layer, whose points replace the "
+    "generated ones, as in package-points. Its issues report goes beside the "
+    "other reports.",
+)
+@click.option(
     "--min-level",
     envvar="MIN_LEVEL",
     type=int,
@@ -999,8 +1031,8 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "--no-block",
     envvar="NO_BLOCK",
     is_flag=True,
-    help="Package even when the schema, topology, code or name checks find "
-    "errors. The reports are still written.",
+    help="Package even when the schema, topology, code or name checks, or "
+    "--reference-points, find errors. The reports are still written.",
 )
 @click.option(
     "--overwrite",
@@ -1041,6 +1073,7 @@ def package(  # noqa: PLR0913, PLR0917
     aggregations: tuple[str, ...],
     depth_column: str,
     reference_lines: str | None,
+    reference_points: str | None,
     min_level: int | None,
     no_clean: bool,  # noqa: FBT001
     no_block: bool,  # noqa: FBT001
@@ -1085,6 +1118,7 @@ def package(  # noqa: PLR0913, PLR0917
             aggregations=_parse_pairs(aggregations, "--aggregation", "column=function"),
             depth_column=depth_column,
             reference_lines=reference_lines,
+            reference_points=reference_points,
             min_level=min_level,
             clean=not no_clean,
             block=not no_block,

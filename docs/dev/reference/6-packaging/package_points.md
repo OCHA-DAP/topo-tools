@@ -49,13 +49,39 @@ sidebar:
   from a finer level's own dissolve, the same as any other level's, rather
   than kept as a repeated, numbered ancestor value.
 
+## Reference points
+
+- With `reference_points`, each supplied point MUST be linked to a unit by
+  value: per level, the supplied text column matching the most units on any
+  of the points' code columns (the code column and its numbered siblings,
+  such as a `code-create --source-codes copy` old code), raising
+  `ValueError` on a tie or when no column matches. The supplied level MUST
+  come from the one integer column agreeing with that link on most rows
+  whose value is a packaged level, raising `ValueError` unless exactly one
+  does. Column names MUST NOT be used.
+- A supplied point at a level the call doesn't package MUST be skipped,
+  with a logged count.
+- A supplied point within `CENTROID_TOLERANCE` degrees of its unit's
+  `ST_Centroid`, or within `CENTRE_SHARE` of the inscribed circle's radius
+  of its centre, MUST be left out as `auto-placed` (warn).
+- `unknown-code`, `ambiguous-code` (a code on two units), `outside-unit`
+  (not `ST_Covers`ed by its unit) and `duplicate` (two usable points for one
+  unit) MUST be error rows, the point left out. With any error row and
+  `block`, `package-points` MUST raise `ValueError` after writing the issues
+  report and before writing points.
+- Each unit MUST keep its generated point's columns; a usable supplied
+  point MUST replace only its geometry. A `placement` column MUST hold
+  `supplied` or `generated`, raising `ValueError` if the points already
+  have one.
+
 ## Outputs
 
 - `package-points` performs no topology hard gate; it is a derived
   cartographic layer, not a coverage layer.
 - `package-points` MUST combine every level's points into one output file.
   Every output row MUST carry only geometry, its own level's generic
-  identity columns and the depth column. Any other input column MUST NOT
+  identity columns, the depth column and, with `reference_points`,
+  `placement`. Any other input column MUST NOT
   appear in the output: metadata stays on the polygons, joined back by the
   identity columns and the depth column.
 
@@ -65,8 +91,11 @@ sidebar:
 - The output path MUST default to the input path with a `_points` suffix.
 - `package-points` MUST raise `FileExistsError` if the output path already
   exists and overwriting wasn't requested.
-- `step`, if given, MUST be one of `inputs`, `points`, `outputs`; any
-  other value MUST raise `ValueError`.
+- `step`, if given, MUST be one of `inputs`, `points`, `reference`,
+  `outputs`; any other value MUST raise `ValueError`.
+- The issues report MUST default to the output path's stem plus
+  `_issues.parquet`, MUST NOT be written when it would be empty, and MUST
+  raise `FileExistsError` like the output.
 - `name_field`/`code_field` MUST be given together, or both omitted; when
   both are omitted, `package-points` MUST fall back to full structural
   auto-detection of every level.

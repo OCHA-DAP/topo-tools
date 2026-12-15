@@ -165,15 +165,17 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    the source file(s) in `00b_new/` before proposing stage 1. For a
    multi-layer archive (GDB, GPKG), list layers first. For each candidate
    file/layer, report feature count, column names, and a few sample
-   p-code/name values via DuckDB. Use the deepest file/layer as the base,
-   the only one carried past stage 1 (every ancestor level is derived from it by
-   dissolve in stage 6), and the folder's adm0 code in capitals (`PAK`,
+   p-code/name values via DuckDB. Use the deepest full-coverage file/layer
+   as the base, carried past stage 1 with any supplemental layer (every
+   ancestor level is derived from it by dissolve in stage 6), and the folder's adm0 code in capitals (`PAK`,
    `XJK`) as stage 4's `--root-code`. State both before continuing, with the base's name, feature count, and why it qualifies,
    plus each level's concept name (Province, District, ...) suggested
    from the source's layer or column names, recorded as `admin_names`
    (`{"1": "Province", ...}`) in `metadata.json`, plus each name column's
    language in column order as `name_languages` (ISO 639-1, e.g.
-   `["en", "ar"]`).
+   `["en", "ar"]`). When the source includes a point layer of unit label
+   points (one point per unit, with a level column), confirm it with the
+   user and record its file name as `points_layer`.
    Check each level's coverage before choosing: sum `ST_Area_Spheroid`
    per level and per parent unit (`SET geometry_always_xy = true`), and
    compare with the parent level. A level under 95% of its parent's area,
@@ -385,11 +387,21 @@ and leave its `gap` rows unreviewed.
    previous release). Show the user the uncovered length it reports and ask
    whether to package without `--reference-lines`.
 
+   When the source supplies its own label points (`metadata.json`'s
+   `points_layer`), pass that file in `00b_new/` to every `package` call
+   with `--reference-points`. Its matched points replace the generated
+   ones, except points on their unit's centroid or on the generated spot.
+   Show the user every error row of `{stem}_points_issues.parquet` and
+   handle them like the other reports.
+
    Package a supplemental layer at level `{n}` with
    `package --min-level {n} --output 06_packaging/supplemental/{iso3}_{x}.parquet`,
    then move its `{iso3}_admin{n}.parquet`, its issues reports and its
-   validate summary up into `06_packaging/` and delete the folder. Its
-   `gap` warnings are expected.
+   validate summary up into `06_packaging/`, append its points to the
+   base's with
+   `COPY (FROM '06_packaging/{iso3}_points.parquet' UNION ALL BY NAME FROM '06_packaging/supplemental/{iso3}_points.parquet') TO '06_packaging/{iso3}_points_all.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2')`,
+   replace `{iso3}_points.parquet` with that file, and delete the
+   folder. Its `gap` warnings are expected.
 
    `package` writes `{stem}_{stage}_issues.parquet` reports and
    `{stem}_validate_summary.csv` into `06_packaging/` and stops on any
@@ -436,8 +448,9 @@ After stage 6, export each release candidate (`rc`) sent for review:
    `00a_old/`, skipped when absent), and each `package` report in
    `06_packaging/` (`{stem}_schema_issues.parquet` and so on) as
    `validate_schema`, `validate_topo`, `validate_code` and
-   `validate_name`, a supplemental layer's with `_admin{n}` appended
-   (`validate_topo_admin4`).
+   `validate_name`, plus `validate_points` for
+   `{stem}_points_issues.parquet`, a supplemental layer's with
+   `_admin{n}` appended (`validate_topo_admin4`).
 
 For a file returned by the reviewer (step 3 of Setup), ask which stage it
 re-enters at, place it there as GeoParquet or CSV, and rerun from that

@@ -61,6 +61,7 @@ def package(  # noqa: PLR0913
     aggregations: dict[str, str] | None = None,
     depth_column: str = "level",
     reference_lines: str | Path | None = None,
+    reference_points: str | Path | None = None,
     min_level: int | None = None,
     clean: bool = True,
     block: bool = True,
@@ -88,7 +89,8 @@ def package(  # noqa: PLR0913
     stem = Path(input_basename(input_path)).stem
     reports = {s: report_dir / f"{stem}_{s}_issues.parquet" for s in STAGES}
     summary_path = report_dir / f"{stem}_validate_summary.csv"
-    for path in [points, lines, summary_path, *reports.values()]:
+    points_issues = report_dir / f"{stem}_points_issues.parquet"
+    for path in [points, lines, summary_path, points_issues, *reports.values()]:
         check_overwrite(path, overwrite=overwrite)
 
     with resolve_tmp_dir(tmp_dir, debug=debug) as work:
@@ -135,6 +137,9 @@ def package(  # noqa: PLR0913
             name_field,
             code_field,
             depth_column=depth_column,
+            reference_points=reference_points,
+            issues_path=points_issues,
+            block=block,
             min_level=min_level,
             overwrite=overwrite,
             check_topology=clean,
