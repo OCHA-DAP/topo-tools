@@ -1,0 +1,158 @@
+"""Tests for package-capitals and package --capitals."""
+
+import duckdb
+import pytest
+
+from topo_tools.api.package import package
+from topo_tools.api.package_capitals import package_capitals
+
+_FIELDS = ("adm{n}_name", "adm{n}_pcode")
+_UNITS = [
+    ("P1", "p1", "A1", "a1", "POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))"),
+    ("P1", "p1", "A2", "a2", "POLYGON((10 0, 20 0, 20 10, 10 10, 10 0))"),
+    ("P2", "p2", "B1", "b1", "POLYGON((0 10, 10 10, 10 20, 0 20, 0 10))"),
+]
+
+
+def _con():
+    conn = duckdb.connect()
+    conn.execute("INSTALL spatial; LOAD spatial;")
+    return conn
+
+
+@pytest.fixture
+def polygons(tmp_path):
+    path = tmp_path / "admin2.parquet"
+    values = ", ".join(
+        f"('{p}', '{p}', '{p_old}', '{a}', '{a}', '{a_old}', ST_GeomFromText('{w}'))"
+        for p, p_old, a, a_old, w in _UNITS
+    )
+    with _con() as conn:
+        conn.execute(
+            f"COPY (SELECT * FROM (VALUES {values}) AS t(adm1_name, adm1_pcode, "
+            f"adm1_pcode1, adm2_name, adm2_pcode, adm2_pcode1, geom)) TO '{path}'"
+        )
+    return path
+
+
+def _capitals(path, rows):
+    values = ", ".join(
+        f"({level}, '{town}', '{a1}', {repr(a2) if a2 else 'NULL'}, "
+        f"{repr(loc) if loc else 'NULL'}, ST_Point({x}, {y}))"
+        for level, town, a1, a2, loc, x, y in rows
+    )
+    with _con() as conn:
+        conn.execute(
+            f"COPY (SELECT * FROM (VALUES {values}) AS t(adm_p_lvl, name, "
+            f"adm1_pcode, adm2_pcode, loc_pcode, geom)) TO '{path}'"
+        )
+
+
+def _read(path, columns):
+    with _con() as conn:
+        return conn.execute(f"SELECT {columns} FROM '{path}' ORDER BY ALL").fetchall()
+
+
+@pytest.fixture
+def clean_capitals(tmp_path):
+    path = tmp_path / "capitals.parquet"
+    _capitals(
+        path,
+        [
+            (1, "North", "p1", "a1", "g1", 2, 3),
+            (1, "South", "p2", "b1", None, 3, 14),
+            (2, "Town", "p1", "a2", None, 15, 5),  # centroid
+            (2, "Town", "p1", "a2", None, 15, 5),  # exact copy
+        ],
+    )
+    return path
+
+
+def test_capitals_get_new_codes(polygons, clean_capitals, tmp_path):
+    out = tmp_path / "out.parquet"
+    package_capitals(polygons, clean_capitals, out, *_FIELDS)
+    rows = _read(
+        out,
+        "adm_p_lvl, name, adm1_pcode, adm2_pcode, loc_pcode, loc_pcode1, "
+        "ST_X(geometry), ST_Y(geometry)",
+    )
+    assert rows == [
+        (1, "North", "P1", "A1", "P1", "g1", 2.0, 3.0),
+        (1, "South", "P2", "B1", "P2", None, 3.0, 14.0),
+        (2, "Town", "P1", "A2", "A2", None, 15.0, 5.0),
+    ]
+    with _con() as conn:
+        columns = [r[0] for r in conn.execute(f"DESCRIBE FROM '{out}'").fetchall()]
+    assert columns.index("loc_pcode") + 1 == columns.index("loc_pcode1")
+    issues = _read(tmp_path / "out_issues.parquet", "kind, severity, level")
+    assert issues == [("auto-placed", "warn", 2), ("duplicate-row", "warn", 2)]
+
+
+def test_empty_location_code_has_no_sibling(polygons, tmp_path):
+    capitals = tmp_path / "capitals.parquet"
+    _capitals(capitals, [(1, "North", "p1", "a1", None, 2, 3)])
+    out = tmp_path / "out.parquet"
+    package_capitals(polygons, capitals, out, *_FIELDS)
+    with _con() as conn:
+        columns = [r[0] for r in conn.execute(f"DESCRIBE FROM '{out}'").fetchall()]
+    assert "loc_pcode1" not in columns
+    assert _read(out, "loc_pcode") == [("P1",)]
+
+
+@pytest.fixture
+def bad_capitals(tmp_path):
+    path = tmp_path / "capitals.parquet"
+    _capitals(
+        path,
+        [
+            (1, "North", "p1", "a1", None, 2, 3),
+            (1, "Other", "p1", "a2", None, 12, 3),  # second capital of p1
+            (2, "Away", "p2", "b1", None, 12, 15),  # outside its unit
+            (2, "Lost", "p2", "zz", None, 5, 15),  # unknown code
+            (3, "Deep", "p1", "a1", None, 1, 1),  # level not packaged
+        ],
+    )
+    return path
+
+
+def test_capital_errors_block(polygons, bad_capitals, tmp_path):
+    out = tmp_path / "out.parquet"
+    with pytest.raises(ValueError, match="5 capital error"):
+        package_capitals(polygons, bad_capitals, out, *_FIELDS)
+    assert not out.exists()
+    issues = _read(tmp_path / "out_issues.parquet", "kind, severity, level")
+    assert issues == [
+        ("duplicate", "error", 1),
+        ("duplicate", "error", 1),
+        ("level-not-packaged", "error", 3),
+        ("outside-unit", "error", 2),
+        ("unknown-code", "error", 2),
+    ]
+
+
+def test_no_block_keeps_every_capital(polygons, bad_capitals, tmp_path):
+    out = tmp_path / "out.parquet"
+    package_capitals(polygons, bad_capitals, out, *_FIELDS, block=False)
+    assert _read(out, "name, loc_pcode") == [
+        ("Away", "B1"),
+        ("Deep", None),
+        ("Lost", None),
+        ("North", "P1"),
+        ("Other", "P1"),
+    ]
+
+
+def test_package_writes_capitals(polygons, clean_capitals, tmp_path):
+    package(
+        polygons,
+        str(tmp_path / "web" / "{x}.parquet"),
+        *_FIELDS,
+        capitals=clean_capitals,
+        block=False,
+    )
+    assert _read(tmp_path / "web" / "capitals.parquet", "loc_pcode") == [
+        ("A2",),
+        ("P1",),
+        ("P2",),
+    ]
+    assert (tmp_path / "web" / "admin2_capitals_issues.parquet").exists()

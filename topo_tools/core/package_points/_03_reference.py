@@ -1,6 +1,7 @@
 """Replaces generated label points with supplied ones carrying their unit's code."""
 
 import re
+from dataclasses import dataclass
 from logging import getLogger
 from pathlib import Path
 
@@ -14,7 +15,7 @@ logger = getLogger(__name__)
 CENTROID_TOLERANCE = 1e-6
 # Share of the inscribed circle's radius within which a point sits on its centre.
 CENTRE_SHARE = 0.01
-# Share of in-range rows whose level the level column must agree with.
+# Share of rows at a matched level whose code matches a unit at their level.
 LEVEL_AGREEMENT = 0.5
 ERROR_KINDS = ("unknown-code", "ambiguous-code", "outside-unit", "duplicate")
 _INTEGER_TYPES = {
@@ -27,6 +28,20 @@ _INTEGER_TYPES = {
     "UINTEGER",
     "UBIGINT",
 }
+_TMP_TABLES = 8
+
+
+@dataclass(frozen=True)
+class Link:
+    """Tables and columns `link()` resolves, each table named `{name}_03_tmp{n}`."""
+
+    ref: str
+    lookup: str
+    per_level: str
+    assigned: str
+    level_column: str
+    code: str
+    levels: tuple[int, ...]
 
 
 def _columns(conn: DuckDBPyConnection, table: str) -> list[tuple[str, str]]:
@@ -52,11 +67,11 @@ def _code_columns(conn: DuckDBPyConnection, gen: str) -> list[str]:
     return [c for c, _ in _columns(conn, gen) if pattern.fullmatch(c)]
 
 
-def _code_column_per_level(conn: DuckDBPyConnection, name: str) -> dict[int, str]:
+def _code_column_per_level(conn: DuckDBPyConnection, matches: str) -> dict[int, str]:
     """Pick, per level, the supplied column matching the most rows to units."""
     counts = conn.execute(f"""--sql
         SELECT level, col, count(DISTINCT rid) AS n
-        FROM "{name}_03_tmp4" GROUP BY ALL ORDER BY level, n DESC
+        FROM "{matches}" GROUP BY ALL ORDER BY level, n DESC
     """).fetchall()
     best: dict[int, tuple[str, int]] = {}
     for level, col, n in counts:
@@ -72,20 +87,24 @@ def _code_column_per_level(conn: DuckDBPyConnection, name: str) -> dict[int, str
 
 
 def _level_column(
-    conn: DuckDBPyConnection, name: str, candidates: list[str], levels: list[int]
+    conn: DuckDBPyConnection,
+    ref: str,
+    *,
+    matches: str,
+    per_level: str,
+    candidates: list[str],
 ) -> str:
     """Pick the integer column whose value is the level its row's code matches."""
-    ref, levels_sql = f"{name}_03_tmp1", ", ".join(map(str, levels))
     agreeing = []
     for col in candidates:
         hit, total = conn.execute(f"""--sql
             SELECT count(DISTINCT h.rid), count(DISTINCT r.fid)
             FROM "{ref}" r
             LEFT JOIN (
-                SELECT m.rid, m.level FROM "{name}_03_tmp4" m
-                JOIN "{name}_03_tmp5" USING (level, col)
+                SELECT m.rid, m.level FROM "{matches}" m
+                JOIN "{per_level}" USING (level, col)
             ) h ON h.rid = r.fid AND h.level = r."{col}"
-            WHERE r."{col}" IN ({levels_sql})
+            WHERE r."{col}" IN (SELECT level FROM "{per_level}")
         """).fetchall()[0]
         if total and hit >= LEVEL_AGREEMENT * total:
             agreeing.append(col)
@@ -96,36 +115,35 @@ def _level_column(
     return agreeing[0]
 
 
-def main(
+def link(
     conn: DuckDBPyConnection, name: str, reference: Path | str, depth_column: str
-) -> int:
-    """Build `{name}_03` and `{name}_03_issues`, returning the error row count."""
-    gen, units = f"{name}_02", f"{name}_02_units"
+) -> Link:
+    """Read reference and match each row, by code value, to a unit in `{name}_02`.
+
+    The assigned table holds one row per reference row at a packaged level.
+    """
+    gen = f"{name}_02"
     code_cols = _code_columns(conn, gen)
-    gen_cols = [c for c, _ in _columns(conn, gen)]
-    if "placement" in gen_cols:
-        msg = "the points already have a 'placement' column"
-        raise ValueError(msg)
-    code = code_cols[0]
     levels = [
         r[0]
         for r in conn.execute(
             f'SELECT DISTINCT "{depth_column}" FROM "{gen}" ORDER BY 1'
         ).fetchall()
     ]
-
-    ref, lk, vals, m, cc, chk = (f"{name}_03_tmp{n}" for n in range(1, 7))
+    ref, lookup, vals, matches, per_level, assigned = (
+        f"{name}_03_tmp{n}" for n in range(1, 7)
+    )
     read_and_reproject(conn, ref, reference)
     conn.execute(f'ALTER TABLE "{ref}_01" RENAME TO "{ref}"')
     ref_cols = _columns(conn, ref)
     text = [c for c, t in ref_cols if t == "VARCHAR"]
     ints = [c for c, t in ref_cols if t in _INTEGER_TYPES and c != "fid"]
     if not text:
-        msg = "reference points have no text column to match codes on"
+        msg = f"{reference} has no text column to match codes on"
         raise ValueError(msg)
 
     conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{lk}" AS
+        CREATE OR REPLACE TABLE "{lookup}" AS
         SELECT DISTINCT "{depth_column}" AS level, fid AS gfid, val FROM (
             UNPIVOT (SELECT "{depth_column}", fid, {_quoted(code_cols)} FROM "{gen}")
             ON {", ".join(f'"{c}"' for c in code_cols)} INTO NAME col VALUE val
@@ -139,21 +157,62 @@ def main(
         )
     """)
     conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{m}" AS
-        SELECT v.rid, v.col, l.level, l.gfid FROM "{vals}" v JOIN "{lk}" l USING (val)
+        CREATE OR REPLACE TABLE "{matches}" AS
+        SELECT v.rid, v.col, l.level, l.gfid
+        FROM "{vals}" v JOIN "{lookup}" l USING (val)
     """)
-    per_level = _code_column_per_level(conn, name)
-    if not per_level:
-        msg = f"reference points share no code with the input's {code_cols}"
+    best = _code_column_per_level(conn, matches)
+    if not best:
+        msg = f"no code in {reference} matches a unit code in the input"
         raise ValueError(msg)
-    conn.execute(f'CREATE OR REPLACE TABLE "{cc}" (level INTEGER, col VARCHAR)')
-    conn.executemany(f'INSERT INTO "{cc}" VALUES (?, ?)', list(per_level.items()))
-    level_col = _level_column(conn, name, ints, levels)
+    conn.execute(f'CREATE OR REPLACE TABLE "{per_level}" (level INTEGER, col VARCHAR)')
+    conn.executemany(f'INSERT INTO "{per_level}" VALUES (?, ?)', list(best.items()))
+    level_col = _level_column(
+        conn, ref, matches=matches, per_level=per_level, candidates=ints
+    )
 
     levels_sql = ", ".join(map(str, levels))
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{assigned}" AS
+        WITH hits AS (
+            SELECT m.rid, m.level, list_distinct(list(m.gfid)) AS gfids
+            FROM "{matches}" m JOIN "{per_level}" USING (level, col) GROUP BY ALL
+        )
+        SELECT r.fid AS rid, r."{level_col}"::INTEGER AS level,
+               v.val AS source_code, h.gfids,
+               CASE WHEN len(h.gfids) = 1 THEN h.gfids[1] END AS gfid
+        FROM "{ref}" r
+        LEFT JOIN "{per_level}" c ON c.level = r."{level_col}"
+        LEFT JOIN "{vals}" v ON v.rid = r.fid AND v.col = c.col
+        LEFT JOIN hits h ON h.rid = r.fid AND h.level = r."{level_col}"
+        WHERE r."{level_col}" IN ({levels_sql})
+    """)
+    conn.execute(f'DROP TABLE IF EXISTS "{vals}"')
+    conn.execute(f'DROP TABLE IF EXISTS "{matches}"')
+    return Link(
+        ref, lookup, per_level, assigned, level_col, code_cols[0], tuple(levels)
+    )
+
+
+def drop(conn: DuckDBPyConnection, name: str) -> None:
+    """Drop every `{name}_03_tmp{n}` table and `{name}_02_units`."""
+    for n in range(1, _TMP_TABLES + 1):
+        conn.execute(f'DROP TABLE IF EXISTS "{name}_03_tmp{n}"')
+    conn.execute(f'DROP TABLE IF EXISTS "{name}_02_units"')
+
+
+def main(
+    conn: DuckDBPyConnection, name: str, reference: Path | str, depth_column: str
+) -> int:
+    """Build `{name}_03` and `{name}_03_issues`, returning the error row count."""
+    gen, units, chk = f"{name}_02", f"{name}_02_units", f"{name}_03_tmp7"
+    if "placement" in [c for c, _ in _columns(conn, gen)]:
+        msg = "the points already have a 'placement' column"
+        raise ValueError(msg)
+    ln = link(conn, name, reference, depth_column)
     skipped = conn.execute(f"""--sql
-        SELECT count(*) FROM "{ref}"
-        WHERE "{level_col}" IS NULL OR "{level_col}" NOT IN ({levels_sql})
+        SELECT (SELECT count(*) FROM "{ln.ref}")
+             - (SELECT count(*) FROM "{ln.assigned}")
     """).fetchall()[0][0]
     if skipped:
         logger.info("%d reference point(s) at levels this run doesn't package", skipped)
@@ -161,29 +220,17 @@ def main(
     tol, share = CENTROID_TOLERANCE, CENTRE_SHARE
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE "{chk}" AS
-        WITH hits AS (
-            SELECT m.rid, m.level, list_distinct(list(m.gfid)) AS gfids
-            FROM "{m}" m JOIN "{cc}" USING (level, col) GROUP BY ALL
-        ), assigned AS (
-            SELECT r.fid AS rid, r."{level_col}"::INTEGER AS level,
-                   v.val AS source_code, h.gfids,
-                   CASE WHEN len(h.gfids) = 1 THEN h.gfids[1] END AS gfid, r.geom
-            FROM "{ref}" r
-            LEFT JOIN "{cc}" c ON c.level = r."{level_col}"
-            LEFT JOIN "{vals}" v ON v.rid = r.fid AND v.col = c.col
-            LEFT JOIN hits h ON h.rid = r.fid AND h.level = r."{level_col}"
-            WHERE r."{level_col}" IN ({levels_sql})
-        )
-        SELECT a.rid, a.level, a.source_code, a.gfid, a.geom,
+        SELECT a.rid, a.level, a.source_code, a.gfid, r.geom,
                CASE
                    WHEN a.gfids IS NULL THEN 'unknown-code'
                    WHEN len(a.gfids) > 1 THEN 'ambiguous-code'
-                   WHEN NOT ST_Covers(u.geom, a.geom) THEN 'outside-unit'
-                   WHEN ST_Distance(a.geom, ST_Centroid(u.geom)) < {tol}
-                     OR ST_Distance(a.geom, g.geom) < {share} * u.radius
+                   WHEN NOT ST_Covers(u.geom, r.geom) THEN 'outside-unit'
+                   WHEN ST_Distance(r.geom, ST_Centroid(u.geom)) < {tol}
+                     OR ST_Distance(r.geom, g.geom) < {share} * u.radius
                    THEN 'auto-placed'
                END AS kind
-        FROM assigned a
+        FROM "{ln.assigned}" a
+        JOIN "{ln.ref}" r ON r.fid = a.rid
         LEFT JOIN "{units}" u ON u.level = a.level AND u.fid = a.gfid
         LEFT JOIN "{gen}" g ON g."{depth_column}" = a.level AND g.fid = a.gfid
     """)
@@ -211,15 +258,13 @@ def main(
         SELECT c.geom, c.kind,
                CASE WHEN c.kind IN ({errors_sql}) THEN 'error' ELSE 'warn' END
                    AS severity,
-               c.level, c.source_code, g."{code}"
+               c.level, c.source_code, g."{ln.code}"
         FROM "{chk}" c
         LEFT JOIN "{gen}" g ON g."{depth_column}" = c.level AND g.fid = c.gfid
         WHERE c.kind IS NOT NULL
         ORDER BY severity, c.level, c.kind, c.source_code
     """)
-    for n in range(1, 7):
-        conn.execute(f'DROP TABLE IF EXISTS "{name}_03_tmp{n}"')
-    conn.execute(f'DROP TABLE IF EXISTS "{units}"')
+    drop(conn, name)
     counts = conn.execute(f"""--sql
         SELECT placement, count(*) FROM "{name}_03" GROUP BY 1 ORDER BY 1
     """).fetchall()

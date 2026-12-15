@@ -57,8 +57,8 @@ sidebar:
   such as a `code-create --source-codes copy` old code), raising
   `ValueError` on a tie or when no column matches. The supplied level MUST
   come from the one integer column agreeing with that link on most rows
-  whose value is a packaged level, raising `ValueError` unless exactly one
-  does. Column names MUST NOT be used.
+  whose value is a level some supplied column matched, raising
+  `ValueError` unless exactly one does. Column names MUST NOT be used.
 - A supplied point at a level the call doesn't package MUST be skipped,
   with a logged count.
 - A supplied point within `CENTROID_TOLERANCE` degrees of its unit's

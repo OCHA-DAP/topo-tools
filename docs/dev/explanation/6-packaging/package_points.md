@@ -61,7 +61,10 @@ list.
 3. **`_03_reference`** (only with reference points): unpivots the
    supplied text columns and the points' code columns, joins them on
    value, and takes per level the supplied column matching the most units.
-   The level column is the integer column agreeing with those matches.
+   The level column is the integer column agreeing with those matches,
+   counted only at levels some column matched, so a level whose codes all
+   come from another version gives `unknown-code` rows rather than an
+   error.
    Matching by value keeps HDX's `admin_level`, Ukraine's `level` and any
    other naming working without a flag. A supplied point on its unit's
    centroid, or on the generated point, is treated as tool-placed and left

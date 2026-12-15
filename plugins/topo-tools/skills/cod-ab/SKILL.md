@@ -175,7 +175,8 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    language in column order as `name_languages` (ISO 639-1, e.g.
    `["en", "ar"]`). When the source includes a point layer of unit label
    points (one point per unit, with a level column), confirm it with the
-   user and record its file name as `points_layer`.
+   user and record its file name as `points_layer`; likewise a capitals
+   layer (one point per capital, with a level column) as `capitals_layer`.
    Check each level's coverage before choosing: sum `ST_Area_Spheroid`
    per level and per parent unit (`SET geometry_always_xy = true`), and
    compare with the parent level. A level under 95% of its parent's area,
@@ -394,6 +395,13 @@ and leave its `gap` rows unreviewed.
    Show the user every error row of `{stem}_points_issues.parquet` and
    handle them like the other reports.
 
+   When the source supplies capitals (`capitals_layer`), pass that file in
+   `00b_new/` to the base's `package` call with `--capitals`, which writes
+   `{iso3}_capitals.parquet` with the new codes and the represented unit's
+   code in `loc_pcode`. Show the user every row of
+   `{stem}_capitals_issues.parquet` and handle the error rows like the
+   other reports.
+
    Package a supplemental layer at level `{n}` with
    `package --min-level {n} --output 06_packaging/supplemental/{iso3}_{x}.parquet`,
    then move its `{iso3}_admin{n}.parquet`, its issues reports and its
@@ -449,7 +457,8 @@ After stage 6, export each release candidate (`rc`) sent for review:
    `06_packaging/` (`{stem}_schema_issues.parquet` and so on) as
    `validate_schema`, `validate_topo`, `validate_code` and
    `validate_name`, plus `validate_points` for
-   `{stem}_points_issues.parquet`, a supplemental layer's with
+   `{stem}_points_issues.parquet` and `validate_capitals` for
+   `{stem}_capitals_issues.parquet`, a supplemental layer's with
    `_admin{n}` appended (`validate_topo_admin4`).
 
 For a file returned by the reviewer (step 3 of Setup), ask which stage it

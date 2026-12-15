@@ -6,6 +6,7 @@ from pathlib import Path
 from duckdb import OutOfMemoryException
 
 from topo_tools.api._validate import validate as run_validation
+from topo_tools.api.package_capitals import package_capitals
 from topo_tools.api.package_lines import package_lines
 from topo_tools.api.package_points import package_points
 from topo_tools.api.package_polygons import package_polygons
@@ -62,6 +63,7 @@ def package(  # noqa: PLR0913
     depth_column: str = "level",
     reference_lines: str | Path | None = None,
     reference_points: str | Path | None = None,
+    capitals: str | Path | None = None,
     min_level: int | None = None,
     clean: bool = True,
     block: bool = True,
@@ -90,7 +92,15 @@ def package(  # noqa: PLR0913
     reports = {s: report_dir / f"{stem}_{s}_issues.parquet" for s in STAGES}
     summary_path = report_dir / f"{stem}_validate_summary.csv"
     points_issues = report_dir / f"{stem}_points_issues.parquet"
-    for path in [points, lines, summary_path, points_issues, *reports.values()]:
+    capitals_path = Path(
+        _substitute(output_path, "capitals")
+        or default_output_path(input_path, "_capitals")
+    )
+    capitals_issues = report_dir / f"{stem}_capitals_issues.parquet"
+    written = [points, lines, summary_path, points_issues, *reports.values()]
+    if capitals is not None:
+        written += [capitals_path, capitals_issues]
+    for path in written:
         check_overwrite(path, overwrite=overwrite)
 
     with resolve_tmp_dir(tmp_dir, debug=debug) as work:
@@ -157,5 +167,20 @@ def package(  # noqa: PLR0913
             check_topology=clean,
             **common,
         )
+        if capitals is not None:
+            package_capitals(
+                source,
+                capitals,
+                capitals_path,
+                name_field,
+                code_field,
+                depth_column=depth_column,
+                issues_path=capitals_issues,
+                block=block,
+                min_level=min_level,
+                overwrite=overwrite,
+                check_topology=clean,
+                **common,
+            )
         if clean and not debug:
             source.unlink()
