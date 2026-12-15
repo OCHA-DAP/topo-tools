@@ -14,19 +14,34 @@ _SCRIPT = (
 )
 
 
-def _run(tmp_path, monkeypatch, layers, units, *args):
-    """Write a one-layer workspace, run metadata.py on it and return the CSV row."""
+_SQUARE = "POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))"
+
+
+def _write(conn, path, units, wkt):
+    columns = ", ".join([*units[0], "wkt"])
+    values = ", ".join(str((*row.values(), wkt)) for row in units)
+    conn.execute(
+        f"COPY (SELECT * EXCLUDE (wkt), ST_GeomFromText(wkt) AS geometry "
+        f"FROM (VALUES {values}) AS t({columns})) TO '{path}'"
+    )
+
+
+def _run(tmp_path, monkeypatch, layers, units, *args, partial=None):
+    """Write a workspace covering a unit square, run metadata.py and return the CSV row.
+
+    partial adds one deeper layer covering a tenth of the square.
+    """
     working = tmp_path / "02_working/zzz/v01"
     packaging = working / "06_packaging"
     packaging.mkdir(parents=True)
-    columns = ", ".join(units[0])
-    values = ", ".join(str(tuple(row.values())) for row in units)
     level = len(units[0])
     with duckdb.connect() as conn:
-        conn.execute(
-            f"COPY (SELECT * FROM (VALUES {values}) AS t({columns})) "
-            f"TO '{packaging / f'zzz_admin{level}.parquet'}'"
-        )
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        _write(conn, packaging / "zzz_admin0.parquet", [{"adm0_code": "Z"}], _SQUARE)
+        _write(conn, packaging / f"zzz_admin{level}.parquet", units, _SQUARE)
+        if partial:
+            tenth = "POLYGON ((0 0, 0.1 0, 0.1 1, 0 1, 0 0))"
+            _write(conn, packaging / f"zzz_admin{level + 1}.parquet", partial, tenth)
     record = {
         "source": "Survey office",
         "methodology_dataset": "Handed over by the survey office.",
@@ -74,3 +89,11 @@ def test_admin_level_full_follows_code_field(tmp_path, monkeypatch, args, expect
     layers = [{"level": 2, "url": "https://example.org/a2"}]
     row = _run(tmp_path, monkeypatch, layers, units, *args)
     assert row["admin_level_full"] == expected
+
+
+def test_admin_level_full_skips_partial_level(tmp_path, monkeypatch):
+    units = [{"adm1_code": "Z1", "adm2_code": "Z101"}]
+    partial = [{"adm1_code": "Z1", "adm2_code": "Z101", "adm3_code": "Z10101"}]
+    layers = [{"level": 3, "url": "https://example.org/a3"}]
+    row = _run(tmp_path, monkeypatch, layers, units, partial=partial)
+    assert (row["admin_level_full"], row["admin_level_max"]) == ("2", "3")

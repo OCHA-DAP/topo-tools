@@ -174,10 +174,19 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    (`{"1": "Province", ...}`) in `metadata.json`, plus each name column's
    language in column order as `name_languages` (ISO 639-1, e.g.
    `["en", "ar"]`).
-   Ask the user to pick a shallower base only if the deepest one looks
-   partial or low quality (doesn't cover the whole country, has missing
+   Check each level's coverage before choosing: sum `ST_Area_Spheroid`
+   per level and per parent unit (`SET geometry_always_xy = true`), and
+   compare with the parent level. A level under 95% of its parent's area,
+   or with any parent unit under half covered, is partial (settlement
+   footprints, for one), however complete its codes, counts and bounds look.
+   When the deepest level is partial, propose the deepest full level as the
+   base, show the coverage figures, and ask whether to drop the partial
+   level or carry it as a supplemental layer. For a supplemental layer,
+   record its level in `metadata.json`'s `supplemental_levels` (`[4]`) and
+   a caveat giving its coverage share. Also ask the user to pick a
+   shallower base if the deepest one looks low quality (missing
    codes/names, or far fewer units than its parent level implies; judge
-   from feature counts and total bounds, never file sizes). Stage 1
+   from feature counts, never file sizes). Stage 1
    normalizes every supplied level below admin0 into
    `01_schema/{iso3}_admin{n}.parquet` (one file per level, updated in
    place by each step, never a suffixed copy). Only the base continues past
