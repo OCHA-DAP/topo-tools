@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-15
+
+### Added
+
+- `package-capitals`, also run by `package --capitals`, gives a capitals
+  layer such as an HDX COD-AB `admincapitals` layer the codes of a newly
+  coded admin layer. Each capital is matched to its unit by code value and
+  never moved. `loc_pcode` holds the code of the unit it represents, a
+  supplied value kept as `loc_pcode1`. Duplicates, capitals outside their
+  unit, unknown codes and levels not packaged are error rows in
+  `{stem}_capitals_issues.parquet`, which block unless `--no-block`.
+- `package-points` and `package` take `--reference-points`, a point layer
+  such as an HDX COD-AB `adminpoints` layer. A supplied point matched to
+  its unit by code replaces the generated one, except a point on the
+  unit's centroid or on the generated spot. A `placement` column holds
+  `supplied` or `generated`, and unknown, ambiguous, outside-unit and
+  duplicate points are error rows in an issues report, which block unless
+  `--no-block`.
+- cod-ab skill: a level covering only part of the country, such as
+  settlement footprints, can be carried as a supplemental layer, clipped to
+  its parents by `scripts/supplemental.py` and shipped in the country
+  release without lines. Source label points and capitals are passed to
+  `package` with `--reference-points` and `--capitals`.
+
+### Changed
+
+- cod-ab skill: `admin_level_full` is the deepest level covering at least
+  95% of admin0's area with every unit coded, and setup step 5 judges a
+  level's coverage by area, per level and per parent unit.
+
 ## [0.28.0] - 2026-12-12
 
 ### Added
@@ -1280,7 +1310,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.5...v0.27.0
 [0.26.5]: https://github.com/OCHA-DAP/topo-tools/compare/v0.26.4...v0.26.5
