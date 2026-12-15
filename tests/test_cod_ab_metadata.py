@@ -97,3 +97,22 @@ def test_admin_level_full_skips_partial_level(tmp_path, monkeypatch):
     layers = [{"level": 3, "url": "https://example.org/a3"}]
     row = _run(tmp_path, monkeypatch, layers, units, partial=partial)
     assert (row["admin_level_full"], row["admin_level_max"]) == ("2", "3")
+
+
+@pytest.mark.parametrize(("with_partial", "expected"), [(False, "2"), (True, "2")])
+def test_admin_level_full_without_code_column(
+    tmp_path, monkeypatch, with_partial, expected
+):
+    units = [{"adm1_code": "Z1", "adm2_code": "Z101"}]
+    partial = [{"adm1_code": "Z1", "adm2_code": "Z101", "adm3_code": "Z10101"}]
+    layers = [{"level": 2, "url": "https://example.org/a2"}]
+    args = ("--code-field", "adm{n}_pcode")
+    row = _run(
+        tmp_path,
+        monkeypatch,
+        layers,
+        units,
+        *args,
+        partial=partial if with_partial else None,
+    )
+    assert row["admin_level_full"] == expected
