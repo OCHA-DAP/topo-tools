@@ -22,6 +22,7 @@ from topo_tools.api import topo_clean as _topo_clean
 from topo_tools.api import topo_detect as _topo_detect
 from topo_tools.api.code_create import code_create as _code_create
 from topo_tools.api.code_update import code_update as _code_update
+from topo_tools.api.package_capitals import package_capitals as _package_capitals
 from topo_tools.api.package_lines import package_lines as _package_lines
 from topo_tools.api.package_points import package_points as _package_points
 from topo_tools.api.package_polygons import package_polygons as _package_polygons
@@ -726,6 +727,22 @@ def package_polygons(  # noqa: PLR0913, PLR0917
     help="Name of the added column holding each point's admin level.",
 )
 @click.option(
+    "--reference-points",
+    envvar="REFERENCE_POINTS",
+    default=None,
+    help="Point layer, such as an HDX adminpoints layer, whose points replace the "
+    "generated ones. Each is matched to its unit by code and level. A point on its "
+    "unit's centroid or at the generated spot is left out, and the placement "
+    "column says which points were supplied. Problems go to an issues report "
+    "beside OUTPUT_FILE.",
+)
+@click.option(
+    "--no-block",
+    envvar="NO_BLOCK",
+    is_flag=True,
+    help="Write the points even when --reference-points has error rows.",
+)
+@click.option(
     "--overwrite",
     envvar="OVERWRITE",
     type=bool,
@@ -758,7 +775,7 @@ def package_polygons(  # noqa: PLR0913, PLR0917
 @click.option(
     "--step",
     envvar="STEP",
-    type=click.Choice(["inputs", "points", "outputs"]),
+    type=click.Choice(["inputs", "points", "reference", "outputs"]),
     default=None,
     help="Run only this step of the tool, for debugging.",
 )
@@ -768,6 +785,8 @@ def package_points(  # noqa: PLR0913, PLR0917
     name_field: str | None,
     code_field: str | None,
     depth_column: str,
+    reference_points: str | None,
+    no_block: bool,  # noqa: FBT001
     overwrite: bool,  # noqa: FBT001
     threads: int | None,
     debug: bool,  # noqa: FBT001
@@ -783,6 +802,10 @@ def package_points(  # noqa: PLR0913, PLR0917
     \b
     Examples:
       topo-tools package-points admin3.geojson
+
+    \b
+      # Keep the publisher's own points where they are placed by hand
+      topo-tools package-points admin3.parquet --reference-points points.parquet
     """
     logger.info("--debug=%s", debug)
     try:
@@ -792,6 +815,117 @@ def package_points(  # noqa: PLR0913, PLR0917
             name_field,
             code_field,
             depth_column=depth_column,
+            reference_points=reference_points,
+            block=not no_block,
+            threads=threads,
+            tmp_dir=tmp_dir,
+            overwrite=overwrite,
+            debug=debug,
+            step=step,
+        )
+    except (FileExistsError, RuntimeError, ValueError) as e:
+        raise click.ClickException(str(e)) from e
+
+
+@cli.command(name="package-capitals")
+@click.argument("input_file", envvar="INPUT_FILE")
+@click.argument("capitals_file", envvar="CAPITALS_FILE")
+@click.argument("output_file", envvar="OUTPUT_FILE", required=False, default=None)
+@click.option(
+    "--name-field",
+    envvar="NAME_FIELD",
+    default=None,
+    help="Name column of each level, with {n} for the level number, e.g. "
+    "'adm{n}_name'. Give it with --code-field. Without both, levels are "
+    "detected from the data.",
+)
+@click.option(
+    "--code-field",
+    envvar="CODE_FIELD",
+    default=None,
+    help="Code column of each level, with {n} for the level number, e.g. "
+    "'adm{n}_code'. Give it with --name-field. Without both, levels are "
+    "detected from the data.",
+)
+@click.option(
+    "--no-block",
+    envvar="NO_BLOCK",
+    is_flag=True,
+    help="Write the capitals even when the issues report has error rows.",
+)
+@click.option(
+    "--overwrite",
+    envvar="OVERWRITE",
+    type=bool,
+    default=True,
+    show_default=True,
+    help="Replace output files that already exist. Pass --overwrite=false to "
+    "stop with an error instead.",
+)
+@click.option(
+    "--threads",
+    envvar="THREADS",
+    type=int,
+    default=None,
+    help="Number of threads DuckDB uses (default: all CPU cores).",
+)
+@click.option(
+    "--debug",
+    envvar="DEBUG",
+    is_flag=True,
+    help="Keep intermediate tables, export them to Parquet, and log the time "
+    "and memory each query takes.",
+)
+@click.option(
+    "--tmp-dir",
+    envvar="TMP_DIR",
+    default=None,
+    help="Folder for the working DuckDB database and intermediate files "
+    "(default: a new temporary folder, deleted afterwards unless --debug is set).",
+)
+@click.option(
+    "--step",
+    envvar="STEP",
+    type=click.Choice(["inputs", "units", "capitals", "outputs"]),
+    default=None,
+    help="Run only this step of the tool, for debugging.",
+)
+def package_capitals(  # noqa: PLR0913, PLR0917
+    input_file: str,
+    capitals_file: str,
+    output_file: str | None,
+    name_field: str | None,
+    code_field: str | None,
+    no_block: bool,  # noqa: FBT001
+    overwrite: bool,  # noqa: FBT001
+    threads: int | None,
+    debug: bool,  # noqa: FBT001
+    tmp_dir: str | None,
+    step: str | None,
+) -> None:
+    """Give a capitals layer the codes of the admin units in INPUT_FILE.
+
+    CAPITALS_FILE holds one point per capital, with a level column and the
+    code of the unit it is the capital of, such as an HDX admincapitals
+    layer. Each capital is matched to its unit by that code and never
+    moved. Its code columns get the codes from INPUT_FILE, and loc_pcode
+    gets the code of the unit it represents, keeping a supplied loc_pcode
+    as loc_pcode1. Problems go to an issues report beside OUTPUT_FILE,
+    which defaults to INPUT_FILE with a "_capitals" suffix.
+
+    \b
+    Examples:
+      topo-tools package-capitals admin3.parquet capitals.parquet
+    """
+    logger.info("--debug=%s", debug)
+    try:
+        _package_capitals(
+            input_file,
+            capitals_file,
+            Path(output_file) if output_file is not None else None,
+            name_field,
+            code_field,
+            block=not no_block,
             threads=threads,
             tmp_dir=tmp_dir,
             overwrite=overwrite,
@@ -924,8 +1058,9 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "output",
     envvar="OUTPUT",
     default=None,
-    help='Output path containing "{x}", replaced by "admin{n}", "points" or '
-    '"lines" for each output. Without it, each tool\'s default name is used.',
+    help='Output path containing "{x}", replaced by "admin{n}", "points", '
+    '"lines" or "capitals" for each output. Without it, each tool\'s default '
+    "name is used.",
 )
 @click.option(
     "--name-field",
@@ -979,6 +1114,22 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "as line_type.",
 )
 @click.option(
+    "--reference-points",
+    envvar="REFERENCE_POINTS",
+    default=None,
+    help="Point layer, such as an HDX adminpoints layer, whose points replace the "
+    "generated ones, as in package-points. Its issues report goes beside the "
+    "other reports.",
+)
+@click.option(
+    "--capitals",
+    envvar="CAPITALS",
+    default=None,
+    help="Capitals layer, such as an HDX admincapitals layer, to give the new "
+    "codes, as in package-capitals. Its issues report goes beside the other "
+    "reports.",
+)
+@click.option(
     "--min-level",
     envvar="MIN_LEVEL",
     type=int,
@@ -999,8 +1150,9 @@ def package_lines(  # noqa: PLR0913, PLR0917
     "--no-block",
     envvar="NO_BLOCK",
     is_flag=True,
-    help="Package even when the schema, topology, code or name checks find "
-    "errors. The reports are still written.",
+    help="Package even when the schema, topology, code or name checks, "
+    "--reference-points or --capitals find errors. The reports are still "
+    "written.",
 )
 @click.option(
     "--overwrite",
@@ -1041,6 +1193,8 @@ def package(  # noqa: PLR0913, PLR0917
     aggregations: tuple[str, ...],
     depth_column: str,
     reference_lines: str | None,
+    reference_points: str | None,
+    capitals: str | None,
     min_level: int | None,
     no_clean: bool,  # noqa: FBT001
     no_block: bool,  # noqa: FBT001
@@ -1055,7 +1209,8 @@ def package(  # noqa: PLR0913, PLR0917
     code-detect and name-detect on it, each writing its own report beside the
     outputs plus a summary. Any error stops the run before packaging, with
     exit status 1. Then runs package-polygons, package-points and
-    package-lines on the cleaned layer.
+    package-lines on the cleaned layer, and package-capitals with
+    --capitals.
 
     \b
     Examples:
@@ -1085,6 +1240,8 @@ def package(  # noqa: PLR0913, PLR0917
             aggregations=_parse_pairs(aggregations, "--aggregation", "column=function"),
             depth_column=depth_column,
             reference_lines=reference_lines,
+            reference_points=reference_points,
+            capitals=capitals,
             min_level=min_level,
             clean=not no_clean,
             block=not no_block,

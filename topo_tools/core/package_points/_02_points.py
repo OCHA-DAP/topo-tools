@@ -101,7 +101,7 @@ def _identity_families(  # noqa: PLR0913
     )
 
 
-def main(  # noqa: PLR0913
+def main(  # noqa: C901, PLR0913, PLR0915
     conn: DuckDBPyConnection,
     name: str,
     levels: list[int],
@@ -109,6 +109,7 @@ def main(  # noqa: PLR0913
     depth_column: str,
     *,
     min_level: int | None = None,
+    keep_units: bool = False,
 ) -> None:
     """Dissolve `{name}_01` per level and union its label points into `{name}_02`.
 
@@ -160,6 +161,14 @@ def main(  # noqa: PLR0913
         msg = f"no admin level at or above min_level {min_level}"
         raise ValueError(msg)
     point_tables = []
+    units = f"{name}_02_units"
+    if keep_units:
+        conn.execute(f"""--sql
+            CREATE OR REPLACE TABLE "{units}" (
+                level INTEGER, fid BIGINT, geom GEOMETRY, radius DOUBLE
+            )
+        """)
+    code_names = set()
     for n in selected:
         group_by, own = _level_group_by(schema, level_columns, n, families)
         if schema is None and group_by:
@@ -206,6 +215,8 @@ def main(  # noqa: PLR0913
             if col in dissolved_columns
         )
 
+        if code in renames or code in dissolved_columns:
+            code_names.add(renames.get(code, code))
         points = f"{name}_02_pts{n}"
         conn.execute(f"""--sql
             CREATE OR REPLACE TABLE "{points}" AS
@@ -214,11 +225,21 @@ def main(  # noqa: PLR0913
             FROM "{dissolved}"
         """)
         _check_covers(conn, dissolved, points)
+        if keep_units:
+            conn.execute(f"""--sql
+                INSERT INTO "{units}"
+                SELECT {n}, fid, geom, (ST_MaximumInscribedCircle(geom)).radius
+                FROM "{dissolved}"
+            """)
         conn.execute(f'DROP TABLE IF EXISTS "{dissolved}"')
         point_tables.append(points)
 
     union_sql = " UNION ALL BY NAME ".join(f'SELECT * FROM "{t}"' for t in point_tables)
     conn.execute(f'CREATE OR REPLACE TABLE "{name}_02" AS {union_sql}')
+    # The reference step reads the points' code column name from here.
+    comment = code_names.pop() if len(code_names) == 1 else ""
+    quoted = comment.replace("'", "''")
+    conn.execute(f"COMMENT ON TABLE \"{name}_02\" IS '{quoted}'")
     for t in point_tables:
         conn.execute(f'DROP TABLE IF EXISTS "{t}"')
     conn.execute(f'DROP TABLE IF EXISTS "{depths}"')

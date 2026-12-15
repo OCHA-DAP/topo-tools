@@ -54,8 +54,24 @@ list.
    source polygon. Every level's points table is combined via
    `UNION ALL BY NAME`, not sequential inserts into a fixed-schema table:
    a column excluded at a given level is simply absent from that level's
-   own table rather than unioned in as an always-`NULL` column.
-3. **`_03_outputs`**: exports the combined table directly; no topology
+   own table rather than unioned in as an always-`NULL` column. With
+   reference points it also keeps each unit's polygon and inscribed-circle
+   radius in `{name}_02_units`, and records the points' code column name
+   as `{name}_02`'s table comment.
+3. **`_03_reference`** (only with reference points): unpivots the
+   supplied text columns and the points' code columns, joins them on
+   value, and takes per level the supplied column matching the most units.
+   The level column is the integer column agreeing with those matches,
+   counted only at levels some column matched, so a level whose codes all
+   come from another version gives `unknown-code` rows rather than an
+   error.
+   Matching by value keeps HDX's `admin_level`, Ukraine's `level` and any
+   other naming working without a flag. A supplied point on its unit's
+   centroid, or on the generated point, is treated as tool-placed and left
+   out, since about half the points in a surveyed release were exact
+   centroids. `{name}_03` is `{name}_02` with each usable supplied
+   geometry swapped in and a `placement` column.
+4. **`_04_outputs`**: exports the combined table directly; no topology
    gate applies, since this is a derived cartographic layer, not a
    coverage layer.
 

@@ -15,8 +15,8 @@ means unknown. All COD-AB data is published under CC BY-IGO.
 | `country_iso2` | text | yes | ISO 3166-1 alpha-2, uppercase |
 | `country_iso3` | text | yes | ISO 3166-1 alpha-3, uppercase |
 | `version` | text | yes | Release version, `v01`, `v02`, ... |
-| `admin_level_full` | integer | yes | Deepest level covering the whole country |
-| `admin_level_max` | integer | yes | Deepest level in the data |
+| `admin_level_full` | integer | yes | Deepest level covering the whole country: at least 95% of admin0's area, every unit coded |
+| `admin_level_max` | integer | yes | Deepest level in the data, which may be partial (settlements, for one) when greater than `admin_level_full` |
 | `admin_1_name` … `admin_5_name` | text | no | Concept name of each level (Province, District), not a unit name |
 | `admin_1_count` … `admin_5_count` | integer | up to `admin_level_max` | Number of units per level, empty beyond `admin_level_max` |
 | `admin_notes` | text | no | Notes on levels, codes and names |

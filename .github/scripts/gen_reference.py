@@ -39,6 +39,7 @@ LAYOUT = {
     "package-polygons": ("6-packaging", 4),
     "package-points": ("6-packaging", 5),
     "package-lines": ("6-packaging", 6),
+    "package-capitals": ("6-packaging", 7),
 }
 
 

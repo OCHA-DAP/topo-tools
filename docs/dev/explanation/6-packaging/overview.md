@@ -16,4 +16,5 @@ all three.
 - [package-polygons](package_polygons.md)
 - [package-points](package_points.md)
 - [package-lines](package_lines.md)
+- [package-capitals](package_capitals.md)
 - [package](package.md)

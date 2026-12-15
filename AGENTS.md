@@ -4,7 +4,7 @@
 
 `topo-tools` is a Python package of DuckDB-powered geospatial topology utilities,
 `pip install`-able and importable, mirroring the organization of the sister JS app
-at `../cod-app` (a DuckDB-WASM web app with the same tools). It ships nineteen
+at `../cod-app` (a DuckDB-WASM web app with the same tools). It ships twenty
 tools, all used for improving administrative boundary datasets and matching
 sub-national boundaries to national boundaries (import-linter contracts
 governing which tool may depend on which are in `docs/dev/shared.md`).
@@ -20,7 +20,8 @@ below them:
 - **package-polygons**: dissolves a polygon layer into every detected coarser admin level in a single call, levels auto-detected structurally by default (or via an explicit `--name-field`/`--code-field` pair), reusing the `core.dissolve` leaf's stage functions directly, once per level. See `docs/dev/explanation/6-packaging/package_polygons.md`.
 - **package-points**: one label point per admin unit per detected level, using the pole of inaccessibility (always interior, unlike a centroid), combined into a single output file. See `docs/dev/explanation/6-packaging/package_points.md`.
 - **package-lines**: one deduplicated line network of admin boundaries (shared between two units, or exterior to all of them), tagged by adjacency and the coarsest admin level each segment belongs to. See `docs/dev/explanation/6-packaging/package_lines.md`.
-- **package**: coverage-cleans one input when it has defects, runs `schema-detect` → `topo-detect` → `code-detect` → `name-detect` on it (each writing its own report, plus a `_validate_summary.csv` with one row per stage, kind and severity) and stops before writing any output on an error row, then runs `package-polygons`, `package-points`, and `package-lines` against the cleaned layer. `--no-block` packages despite error rows, still writing the reports; `--no-clean` skips the clean and `topo-detect`, writing `invalid-edge` rows (no `gap` rows) to each level's polygons issues file instead of raising, for a global `edge-mosaic --no-clean` output (see `docs/adr/0151`). See `docs/dev/explanation/6-packaging/package.md`.
+- **package-capitals**: gives a supplied capitals layer the codes of the admin units each capital belongs to, linked by code value like `--reference-points`, never moving a capital; sets `loc_pcode` to the represented unit's code (a supplied value kept as `loc_pcode1`) and reports duplicates, capitals outside their unit and unknown codes as blocking error rows. See `docs/dev/explanation/6-packaging/package_capitals.md`.
+- **package**: coverage-cleans one input when it has defects, runs `schema-detect` → `topo-detect` → `code-detect` → `name-detect` on it (each writing its own report, plus a `_validate_summary.csv` with one row per stage, kind and severity) and stops before writing any output on an error row, then runs `package-polygons`, `package-points`, and `package-lines` against the cleaned layer, plus `package-capitals` with `--capitals`. `--no-block` packages despite error rows, still writing the reports; `--no-clean` skips the clean and `topo-detect`, writing `invalid-edge` rows (no `gap` rows) to each level's polygons issues file instead of raising, for a global `edge-mosaic --no-clean` output (see `docs/adr/0151`). See `docs/dev/explanation/6-packaging/package.md`.
 - **edge-match**: `--assign auto|one|many` (default `auto`: `assign-one`, forcing the whole input file onto one majority-vote overlay polygon, switching to per-polygon `assign-many` when fewer than half the input polygons overlap the winner, the mode used always logged; see `docs/adr/0082`) → per-group `edge-extend` (own subprocess) → batched clip (`core.clip`) → coverage clean (`--no-clean` skips it), fitting an input layer into a coarser overlay layer (e.g. admin4 into admin0). The input role MAY span multiple raw files per call, combined via a memory-bounded per-file `inputs`+`assign` loop, groups/clip/outputs running once over the combined result so cross-file input polygons sharing an overlay polygon extend together (`--assign many`/`step` rejected outright for a multi-file call, `auto` runs `one`, see `docs/adr/0084`). Also accepts an opt-in `--merge` (a plain boolean, plus `--overlay-include`/`--overlay-exclude`/`--input-include`/`--input-exclude`/`--prefer`/`--fill` narrowing flags, the same design `edge-mosaic` uses), which both groups every input polygon with no overlay polygon overlap at all into one orphan group of its own (sentinel `PASSTHROUGH_OVERLAY_FID`), extending it like any other group and keeping it unclipped in the output (materially weaker safety profile than `edge-mosaic`'s own input polygon passthrough, see `docs/adr/0081`), and gap-fills an overlay polygon matched by zero input polygons via the shared `fill_unmatched_overlays()` helper, identically to `edge-mosaic` (see `docs/adr/0088`). See `docs/dev/explanation/3-edge/edge_match.md`.
 - **edge-mosaic**: `assign-one` → clip (`core.clip`) → coverage clean (`--no-clean` skips it), fitting an already-extended input layer (a prior `edge_extend()` output) into a new/different overlay layer, skipping Voronoi extension entirely (see `docs/adr/0149`). See `docs/dev/explanation/3-edge/edge_mosaic.md`.
 - **topo-clean**: `topo-detect` → fixes the reported coverage defects (gaps, overlaps) with `ST_CoverageClean`, reporting the fix outcome in the issues file for manual review. See `docs/dev/explanation/2-topology/topo_clean.md`.
@@ -55,7 +56,7 @@ are the one exception, see `docs/dev/explanation/3-edge/edge_match.md`). Three l
 each with a specific job (mirroring `geoparquet-io`'s `core`/`api`/`cli`
 split):
 
-- `topo_tools/core/{edge_extend,assign,clip,topo_detect,dissolve,code_detect,schema_detect,schema_fill,schema_join,package_polygons,package_points,package_lines,edge_match,edge_mosaic,topo_clean,change,code_create,code_update,name_detect,name_clean,validate}/`:
+- `topo_tools/core/{edge_extend,assign,clip,topo_detect,dissolve,code_detect,schema_detect,schema_fill,schema_join,package_polygons,package_points,package_lines,package_capitals,edge_match,edge_mosaic,topo_clean,change,code_create,code_update,name_detect,name_clean,validate}/`:
   stage implementations. `core.edge_match`/`core.edge_mosaic` call
   `core.clip`'s stage functions directly (it has no `api.*()` of its
   own), the same pattern `core.edge_match` uses to call
@@ -63,7 +64,8 @@ split):
   call `core.topo_detect`'s issue-detection stage function directly (see
   `docs/adr/0028`), `core.package_polygons`/`core.package_points`/
   `core.package_lines` use to call `core.dissolve`'s stage functions
-  directly, once per detected admin level, and `core.code_update` uses to
+  directly, once per detected admin level, `core.package_capitals` uses to
+  call `core.package_points`' stage functions directly, and `core.code_update` uses to
   call `core.dissolve`'s, `core.change`'s, and `core.assign`'s stage
   functions directly (see `docs/adr/0103`). `core.assign` has no
   `api.*()`/CLI pipeline of its own, so it's called one layer up instead,
@@ -83,7 +85,7 @@ split):
   `docs/adr/0092`); `schema-fill` does not call `core.dissolve` itself, a
   caller runs `package-polygons` separately after filling (see
   `docs/dev/explanation/1-schema/schema_fill.md`).
-- `topo_tools/api/{edge_extend,topo_detect,code_detect,schema_detect,schema_map,schema_fill,schema_join,package_polygons,package_points,package_lines,package,edge_match,edge_mosaic,topo_clean,change,code_create,code_update,name_detect,name_clean}.py`:
+- `topo_tools/api/{edge_extend,topo_detect,code_detect,schema_detect,schema_map,schema_fill,schema_join,package_polygons,package_points,package_lines,package_capitals,package,edge_match,edge_mosaic,topo_clean,change,code_create,code_update,name_detect,name_clean}.py`:
   public API functions; each chains its own tool's stages for exactly one
   file (or file pair) per call, except `edge-mosaic`'s and `edge-match`'s
   input roles, which MAY span multiple files (see
@@ -195,6 +197,9 @@ uv run topo-tools package-polygons admin3.geojson
 # Run the package-points/package-lines tools (label points / deduplicated boundary lines)
 uv run topo-tools package-points admin3.geojson
 uv run topo-tools package-lines admin3.geojson
+
+# Run the package-capitals tool (give a capitals layer the admin layer's codes)
+uv run topo-tools package-capitals admin3.parquet capitals.parquet
 
 # Run the package tool (clean, validate, then package-polygons + package-points + package-lines; exits 1 on validation errors)
 uv run topo-tools package admin3.geojson

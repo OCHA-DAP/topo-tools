@@ -165,23 +165,36 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    the source file(s) in `00b_new/` before proposing stage 1. For a
    multi-layer archive (GDB, GPKG), list layers first. For each candidate
    file/layer, report feature count, column names, and a few sample
-   p-code/name values via DuckDB. Use the deepest file/layer as the base,
-   the only one carried past stage 1 (every ancestor level is derived from it by
-   dissolve in stage 6), and the folder's adm0 code in capitals (`PAK`,
+   p-code/name values via DuckDB. Use the deepest full-coverage file/layer
+   as the base, carried past stage 1 with any supplemental layer (every
+   ancestor level is derived from it by dissolve in stage 6), and the folder's adm0 code in capitals (`PAK`,
    `XJK`) as stage 4's `--root-code`. State both before continuing, with the base's name, feature count, and why it qualifies,
    plus each level's concept name (Province, District, ...) suggested
    from the source's layer or column names, recorded as `admin_names`
    (`{"1": "Province", ...}`) in `metadata.json`, plus each name column's
    language in column order as `name_languages` (ISO 639-1, e.g.
-   `["en", "ar"]`).
-   Ask the user to pick a shallower base only if the deepest one looks
-   partial or low quality (doesn't cover the whole country, has missing
+   `["en", "ar"]`). When the source includes a point layer of unit label
+   points (one point per unit, with a level column), confirm it with the
+   user and record its file name as `points_layer`; likewise a capitals
+   layer (one point per capital, with a level column) as `capitals_layer`.
+   Check each level's coverage before choosing: sum `ST_Area_Spheroid`
+   per level and per parent unit (`SET geometry_always_xy = true`), and
+   compare with the parent level. A level under 95% of its parent's area,
+   or with any parent unit under half covered, is partial (settlement
+   footprints, for one), however complete its codes, counts and bounds look.
+   When the deepest level is partial, propose the deepest full level as the
+   base, show the coverage figures, and ask whether to drop the partial
+   level or carry it as a supplemental layer. For a supplemental layer,
+   record its level in `metadata.json`'s `supplemental_levels` (`[4]`) and
+   a caveat giving its coverage share. Also ask the user to pick a
+   shallower base if the deepest one looks low quality (missing
    codes/names, or far fewer units than its parent level implies; judge
-   from feature counts and total bounds, never file sizes). Stage 1
+   from feature counts, never file sizes). Stage 1
    normalizes every supplied level below admin0 into
    `01_schema/{iso3}_admin{n}.parquet` (one file per level, updated in
-   place by each step, never a suffixed copy). Only the base continues past
-   stage 1. The others are `schema-join`'s join layers. Leave the admin0
+   place by each step, never a suffixed copy). Only the base and any
+   supplemental layer continue past stage 1. The others are
+   `schema-join`'s join layers. Leave the admin0
    file (one feature) out of stage 1. Skip
    this step when resuming past stage 1.
 
@@ -211,6 +224,11 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
 "Sequential P-codes, source codes in adm{n}_srcid"). Set `update_type` to
 `minor` only when `change` against `00a_old/` reports no boundary change
 (it defaults to `major`).
+
+A supplemental layer (`metadata.json`'s `supplemental_levels`) runs
+through every stage beside the base, into the same stage folders, as each
+stage below describes. Its gaps are expected: never fill or merge them,
+and leave its `gap` rows unreviewed.
 
 1. [Schema](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/1-schema/how-to.md)
 2. [Topology](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/2-topology/how-to.md)
@@ -294,6 +312,14 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    output's largest `gap` and `detached-part` rows with
    `preview.py issues {issues} 03_edge_matching/previews/ --units {output} --reference {admin0} --kind {kind}`
    and check them against both base layers before accepting the output.
+
+   A supplemental layer skips `edge-match`. Once the base's stage 3
+   output exists, cut each supplemental unit to its parent there with
+   `uv run <skill-dir>/scripts/supplemental.py clip {stage 2 supplemental} {stage 3 base} {clipped} --code-field {code column template}`,
+   then run `topo-clean` on `{clipped}` into
+   `03_edge_matching/{iso3}_admin{n}.parquet`. Show the user the units it
+   reports dropped (no parent with that code, or nothing left inside it)
+   and ask how to handle them before continuing.
 4. [Codes](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/4-codes/how-to.md)
 
    Show a few code values from each level of the file to code, and from
@@ -324,10 +350,17 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
 
    Code the stage 2 file in place of the stage 3 output when the user
    chose to code the full geometry first.
+
+   Code a supplemental layer with the same command and flags as the base,
+   then run
+   `uv run <skill-dir>/scripts/supplemental.py check {coded supplemental} {coded base} --code-field {code column template}`.
+   It exits non-zero when a supplemental unit's coarser codes differ from
+   the base unit holding it: show the user the units it lists and stop.
 5. [Names](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/5-names/how-to.md)
 
-   Run `name-clean`, then read every name in the cleaned file, not only the
-   flagged ones, in batches by parent unit. Judge each `warn` row and look
+   Run `name-clean` on the base and on any supplemental layer, then read
+   every name in each cleaned file, not only the flagged ones, in batches
+   by parent unit. Judge each `warn` row and look
    for what the checks can't catch (typos, inconsistent spellings across
    levels or language columns, casing). Propose a fix per unit with its
    code, apply the ones the user approves, then re-check with `name-detect`.
@@ -354,6 +387,29 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    lines no longer cover the new outline (the boundary changed since the
    previous release). Show the user the uncovered length it reports and ask
    whether to package without `--reference-lines`.
+
+   When the source supplies its own label points (`metadata.json`'s
+   `points_layer`), pass that file in `00b_new/` to every `package` call
+   with `--reference-points`. Its matched points replace the generated
+   ones, except points on their unit's centroid or on the generated spot.
+   Show the user every error row of `{stem}_points_issues.parquet` and
+   handle them like the other reports.
+
+   When the source supplies capitals (`capitals_layer`), pass that file in
+   `00b_new/` to the base's `package` call with `--capitals`, which writes
+   `{iso3}_capitals.parquet` with the new codes and the represented unit's
+   code in `loc_pcode`. Show the user every row of
+   `{stem}_capitals_issues.parquet` and handle the error rows like the
+   other reports.
+
+   Package a supplemental layer at level `{n}` with
+   `package --min-level {n} --output 06_packaging/supplemental/{iso3}_{x}.parquet`,
+   then move its `{iso3}_admin{n}.parquet`, its issues reports and its
+   validate summary up into `06_packaging/`, append its points to the
+   base's with
+   `COPY (FROM '06_packaging/{iso3}_points.parquet' UNION ALL BY NAME FROM '06_packaging/supplemental/{iso3}_points.parquet') TO '06_packaging/{iso3}_points_all.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2')`,
+   replace `{iso3}_points.parquet` with that file, and delete the
+   folder. Its `gap` warnings are expected.
 
    `package` writes `{stem}_{stage}_issues.parquet` reports and
    `{stem}_validate_summary.csv` into `06_packaging/` and stops on any
@@ -400,7 +456,10 @@ After stage 6, export each release candidate (`rc`) sent for review:
    `00a_old/`, skipped when absent), and each `package` report in
    `06_packaging/` (`{stem}_schema_issues.parquet` and so on) as
    `validate_schema`, `validate_topo`, `validate_code` and
-   `validate_name`.
+   `validate_name`, plus `validate_points` for
+   `{stem}_points_issues.parquet` and `validate_capitals` for
+   `{stem}_capitals_issues.parquet`, a supplemental layer's with
+   `_admin{n}` appended (`validate_topo_admin4`).
 
 For a file returned by the reviewer (step 3 of Setup), ask which stage it
 re-enters at, place it there as GeoParquet or CSV, and rerun from that

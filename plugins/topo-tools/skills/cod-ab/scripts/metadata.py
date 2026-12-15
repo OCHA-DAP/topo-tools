@@ -53,6 +53,8 @@ _COLUMNS = [
 ]
 _INTEGERS = {"admin_level_full", "admin_level_max", "update_frequency"}
 _REQUIRED = ["source", "contributor", "methodology_dataset"]
+# Share of admin0's area a level must cover to count as full coverage.
+_FULL_COVERAGE = 0.95
 
 
 def _type(column: str) -> str:
@@ -74,16 +76,27 @@ def level_counts(packaging: Path, iso3: str) -> dict[int, int]:
     return counts
 
 
+def _area(conn: duckdb.DuckDBPyConnection, path: Path) -> float:
+    sql = f"SELECT sum(ST_Area_Spheroid(geometry)) FROM '{path}'"
+    return conn.execute(sql).fetchall()[0][0] or 0.0
+
+
 def full_level(packaging: Path, iso3: str, max_level: int, code_field: str) -> int:
-    """Return the deepest level whose code is set on every unit of the finest layer."""
+    """Return the deepest level covering admin0's area, its finest-layer codes set."""
+    conn = duckdb.connect()
+    conn.execute("INSTALL spatial; LOAD spatial; SET geometry_always_xy = true;")
+    admin0 = _area(conn, packaging / f"{iso3}_admin0.parquet")
     path = packaging / f"{iso3}_admin{max_level}.parquet"
-    columns = {r[0] for r in duckdb.sql(f"DESCRIBE SELECT * FROM '{path}'").fetchall()}
+    columns = {r[0] for r in conn.sql(f"DESCRIBE SELECT * FROM '{path}'").fetchall()}
     for n in range(max_level, 1, -1):
+        level = packaging / f"{iso3}_admin{n}.parquet"
+        if _area(conn, level) < _FULL_COVERAGE * admin0:
+            continue
         code = code_field.format(n=n)
         if code not in columns:
-            return max_level
+            return n
         blank = f"SELECT count(*) FROM '{path}' WHERE coalesce(trim({code}), '') = ''"
-        if duckdb.execute(blank).fetchall()[0][0] == 0:
+        if conn.execute(blank).fetchall()[0][0] == 0:
             return n
     return 1
 

@@ -61,7 +61,8 @@ sidebar:
   `package` MUST raise `ValueError` if it is given without one.
 - `{x}` MUST be substituted per sub-call with a fixed word: `admin{n}` for
   `package-polygons` (itself still `{n}`-templated per level), `points`
-  for `package-points`, `lines` for `package-lines`. No other placeholder
+  for `package-points`, `lines` for `package-lines`, `capitals` for
+  `package-capitals`. No other placeholder
   is exposed.
 - If `output_path` is omitted, every output MUST take its sub-tool's own
   default name (`_admin{n}`, `_points`, `_lines`) beside the input, never
@@ -95,6 +96,13 @@ sidebar:
   to `package-polygons`, `package-points` and `package-lines`.
 - `reference_lines` (CLI: `--reference-lines`) MUST be passed to
   `package-lines` only.
+- `reference_points` (CLI: `--reference-points`) MUST be passed to
+  `package-points` with `block`, its issues report written beside the
+  other reports as `{stem}_points_issues.parquet`.
+- `capitals` (CLI: `--capitals`), if given, MUST run `package-capitals`
+  after `package-lines` with `block`, `{x}` substituted with `capitals`
+  (default `_capitals`), its issues report written beside the other
+  reports as `{stem}_capitals_issues.parquet`.
 
 ## Examples
 

@@ -10,6 +10,7 @@ from .edge_mosaic import mosaic as edge_mosaic
 from .name_clean import clean as name_clean
 from .name_detect import detect as name_detect
 from .package import package
+from .package_capitals import package_capitals
 from .package_lines import package_lines
 from .package_points import package_points
 from .package_polygons import package_polygons
@@ -31,6 +32,7 @@ __all__ = [
     "name_clean",
     "name_detect",
     "package",
+    "package_capitals",
     "package_lines",
     "package_points",
     "package_polygons",
