@@ -97,7 +97,9 @@ def package(  # noqa: PLR0913
         or default_output_path(input_path, "_capitals")
     )
     capitals_issues = report_dir / f"{stem}_capitals_issues.parquet"
-    written = [points, lines, summary_path, points_issues, *reports.values()]
+    written = [points, lines, summary_path, *reports.values()]
+    if reference_points is not None:
+        written.append(points_issues)
     if capitals is not None:
         written += [capitals_path, capitals_issues]
     for path in written:

@@ -95,7 +95,7 @@ def _level_column(
     candidates: list[str],
 ) -> str:
     """Pick the integer column whose value is the level its row's code matches."""
-    agreeing = []
+    agreeing: dict[str, int] = {}
     for col in candidates:
         hit, total = conn.execute(f"""--sql
             SELECT count(DISTINCT h.rid), count(DISTINCT r.fid)
@@ -107,12 +107,13 @@ def _level_column(
             WHERE r."{col}" IN (SELECT level FROM "{per_level}")
         """).fetchall()[0]
         if total and hit >= LEVEL_AGREEMENT * total:
-            agreeing.append(col)
-    if len(agreeing) != 1:
-        found = agreeing or "none"
+            agreeing[col] = hit
+    best = sorted(agreeing, key=agreeing.get, reverse=True)
+    if not best or (len(best) > 1 and agreeing[best[0]] == agreeing[best[1]]):
+        found = best or "none"
         msg = f"reference points need one level column matching their codes: {found}"
         raise ValueError(msg)
-    return agreeing[0]
+    return best[0]
 
 
 def link(

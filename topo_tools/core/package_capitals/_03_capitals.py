@@ -47,7 +47,8 @@ def _rewrite_codes(
         kept = conn.execute(f"""--sql
             SELECT count(*) FROM "{out}"
             WHERE "{col}" IS NOT NULL AND "{col}" NOT IN (
-                SELECT "{ln.code}" FROM "{gen}" WHERE "{depth_column}" = {level}
+                SELECT "{ln.code}" FROM "{gen}"
+                WHERE "{depth_column}" = {level} AND "{ln.code}" IS NOT NULL
             )
         """).fetchall()[0][0]
         if kept:

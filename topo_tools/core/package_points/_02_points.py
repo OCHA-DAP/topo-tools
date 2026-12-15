@@ -238,7 +238,8 @@ def main(  # noqa: C901, PLR0913, PLR0915
     conn.execute(f'CREATE OR REPLACE TABLE "{name}_02" AS {union_sql}')
     # The reference step reads the points' code column name from here.
     comment = code_names.pop() if len(code_names) == 1 else ""
-    conn.execute(f"COMMENT ON TABLE \"{name}_02\" IS '{comment}'")
+    quoted = comment.replace("'", "''")
+    conn.execute(f"COMMENT ON TABLE \"{name}_02\" IS '{quoted}'")
     for t in point_tables:
         conn.execute(f'DROP TABLE IF EXISTS "{t}"')
     conn.execute(f'DROP TABLE IF EXISTS "{depths}"')

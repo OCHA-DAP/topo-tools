@@ -112,3 +112,19 @@ def test_reference_points_replace_generated(polygons, reference, tmp_path):
         ("outside-unit", "error", 2, "b1"),
         ("unknown-code", "error", 2, "zz"),
     ]
+
+
+def test_numbered_id_column_is_not_the_level(polygons, reference, tmp_path):
+    with_id = tmp_path / "with_id.parquet"
+    with _con() as conn:
+        conn.execute(
+            f"COPY (SELECT row_number() OVER ()::INTEGER AS objectid, * "
+            f"FROM '{reference}') TO '{with_id}'"
+        )
+    out = tmp_path / "out.parquet"
+    package_points(polygons, out, *_FIELDS, reference_points=with_id, block=False)
+    with _con() as conn:
+        supplied = conn.execute(
+            f"SELECT pcode FROM '{out}' WHERE placement = 'supplied'"
+        ).fetchall()
+    assert supplied == [("A1",)]
