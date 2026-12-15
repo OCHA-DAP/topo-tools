@@ -189,8 +189,9 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    from feature counts, never file sizes). Stage 1
    normalizes every supplied level below admin0 into
    `01_schema/{iso3}_admin{n}.parquet` (one file per level, updated in
-   place by each step, never a suffixed copy). Only the base continues past
-   stage 1. The others are `schema-join`'s join layers. Leave the admin0
+   place by each step, never a suffixed copy). Only the base and any
+   supplemental layer continue past stage 1. The others are
+   `schema-join`'s join layers. Leave the admin0
    file (one feature) out of stage 1. Skip
    this step when resuming past stage 1.
 
@@ -220,6 +221,11 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
 "Sequential P-codes, source codes in adm{n}_srcid"). Set `update_type` to
 `minor` only when `change` against `00a_old/` reports no boundary change
 (it defaults to `major`).
+
+A supplemental layer (`metadata.json`'s `supplemental_levels`) runs
+through every stage beside the base, into the same stage folders, as each
+stage below describes. Its gaps are expected: never fill or merge them,
+and leave its `gap` rows unreviewed.
 
 1. [Schema](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/1-schema/how-to.md)
 2. [Topology](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/2-topology/how-to.md)
@@ -303,6 +309,14 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    output's largest `gap` and `detached-part` rows with
    `preview.py issues {issues} 03_edge_matching/previews/ --units {output} --reference {admin0} --kind {kind}`
    and check them against both base layers before accepting the output.
+
+   A supplemental layer skips `edge-match`. Once the base's stage 3
+   output exists, cut each supplemental unit to its parent there with
+   `uv run <skill-dir>/scripts/supplemental.py clip {stage 2 supplemental} {stage 3 base} {clipped} --code-field {code column template}`,
+   then run `topo-clean` on `{clipped}` into
+   `03_edge_matching/{iso3}_admin{n}.parquet`. Show the user the units it
+   reports dropped (no parent with that code, or nothing left inside it)
+   and ask how to handle them before continuing.
 4. [Codes](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/4-codes/how-to.md)
 
    Show a few code values from each level of the file to code, and from
@@ -333,10 +347,17 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
 
    Code the stage 2 file in place of the stage 3 output when the user
    chose to code the full geometry first.
+
+   Code a supplemental layer with the same command and flags as the base,
+   then run
+   `uv run <skill-dir>/scripts/supplemental.py check {coded supplemental} {coded base} --code-field {code column template}`.
+   It exits non-zero when a supplemental unit's coarser codes differ from
+   the base unit holding it: show the user the units it lists and stop.
 5. [Names](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/5-names/how-to.md)
 
-   Run `name-clean`, then read every name in the cleaned file, not only the
-   flagged ones, in batches by parent unit. Judge each `warn` row and look
+   Run `name-clean` on the base and on any supplemental layer, then read
+   every name in each cleaned file, not only the flagged ones, in batches
+   by parent unit. Judge each `warn` row and look
    for what the checks can't catch (typos, inconsistent spellings across
    levels or language columns, casing). Propose a fix per unit with its
    code, apply the ones the user approves, then re-check with `name-detect`.
@@ -363,6 +384,12 @@ without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
    lines no longer cover the new outline (the boundary changed since the
    previous release). Show the user the uncovered length it reports and ask
    whether to package without `--reference-lines`.
+
+   Package a supplemental layer at level `{n}` with
+   `package --min-level {n} --output 06_packaging/supplemental/{iso3}_{x}.parquet`,
+   then move its `{iso3}_admin{n}.parquet`, its issues reports and its
+   validate summary up into `06_packaging/` and delete the folder. Its
+   `gap` warnings are expected.
 
    `package` writes `{stem}_{stage}_issues.parquet` reports and
    `{stem}_validate_summary.csv` into `06_packaging/` and stops on any
@@ -409,7 +436,8 @@ After stage 6, export each release candidate (`rc`) sent for review:
    `00a_old/`, skipped when absent), and each `package` report in
    `06_packaging/` (`{stem}_schema_issues.parquet` and so on) as
    `validate_schema`, `validate_topo`, `validate_code` and
-   `validate_name`.
+   `validate_name`, a supplemental layer's with `_admin{n}` appended
+   (`validate_topo_admin4`).
 
 For a file returned by the reviewer (step 3 of Setup), ask which stage it
 re-enters at, place it there as GeoParquet or CSV, and rerun from that
