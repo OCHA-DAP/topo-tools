@@ -39,7 +39,8 @@ sidebar:
   unit whose input depth is below a level MUST get no point at that level,
   so a unit filled down from a coarser level is labelled at its own level
   only. A level whose units all have an input depth below it MUST get no
-  points, logging it, and MUST NOT raise.
+  points, logging it, and MUST NOT raise; a `ValueError` MUST be raised
+  when every selected level has none.
 - Every level's own identity columns, including a whole-table-constant
   root's, MUST land under one name shared across every level: the source
   file's own naming convention (e.g. `pcode`, `name`, derived by stripping

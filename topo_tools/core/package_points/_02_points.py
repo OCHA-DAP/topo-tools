@@ -238,6 +238,9 @@ def main(  # noqa: C901, PLR0912, PLR0913, PLR0915
         conn.execute(f'DROP TABLE IF EXISTS "{dissolved}"')
         point_tables.append(points)
 
+    if not point_tables:
+        msg = "no units at or above any selected level"
+        raise ValueError(msg)
     union_sql = " UNION ALL BY NAME ".join(f'SELECT * FROM "{t}"' for t in point_tables)
     conn.execute(f'CREATE OR REPLACE TABLE "{name}_02" AS {union_sql}')
     # The reference step reads the points' code column name from here.

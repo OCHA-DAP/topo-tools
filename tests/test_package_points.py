@@ -442,6 +442,23 @@ def test_level_of_only_filled_down_units_gets_no_points(tmp_path):
     assert rows == [("P1", 1), ("P2", 1)]
 
 
+def test_every_selected_level_filled_down_raises(tmp_path):
+    rows = [
+        {**r, "adm1_name": r["adm1_pcode"], "adm2_name": r["adm2_pcode"], "level": 1}
+        for r in _ROWS
+    ]
+    input_path = tmp_path / "filled.parquet"
+    _write_synthetic(input_path, rows)
+    with pytest.raises(ValueError, match="no units at or above any selected level"):
+        package_points(
+            input_path,
+            tmp_path / "points.parquet",
+            name_field="adm{n}_name",
+            code_field="adm{n}_pcode",
+            min_level=2,
+        )
+
+
 def test_step_reuse(admin2_input, tmp_path):
     output_path = tmp_path / "points.parquet"
     work_dir = tmp_path / "work"
