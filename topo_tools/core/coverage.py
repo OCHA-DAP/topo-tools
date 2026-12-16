@@ -2096,22 +2096,39 @@ def _drop_others_land(conn: DuckDBPyConnection, table: str, ua: int, ub: int) ->
 
 def _check_notch_land(conn: DuckDBPyConnection, table: str) -> None:
     """Raise if closing notches moved land any unit held alone to another unit."""
-    bad = conn.execute(f"""--sql
-        WITH t AS (
-            SELECT DISTINCT t.rowid AS rnid, t.geom FROM "{table}" t
+    # Separate statements keep each spatial predicate alone in its ON clause.
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE _notch_ct AS
+        SELECT x.rowid AS rnid, x.geom FROM "{table}" x
+        WHERE x.rowid IN (
+            SELECT t.rowid FROM "{table}" t
             JOIN _notch_pairs p ON ST_Intersects(t.geom, p.win)
-        ),
-        e AS (
-            SELECT t.rnid, ST_Difference(t.geom, coalesce(
-                ST_Union_Agg(o.geom), 'POLYGON EMPTY'::GEOMETRY)) AS own
-            FROM t LEFT JOIN "{table}" o
-              ON o.rowid <> t.rnid AND ST_Intersects(o.geom, t.geom)
-            GROUP BY t.rnid, t.geom
         )
-        SELECT list(DISTINCT n.rnid ORDER BY n.rnid) FROM e JOIN _notch_all n
-          ON n.rnid <> e.rnid AND ST_Intersects(n.geom, e.own)
-        WHERE ST_Area(ST_Intersection(e.own, n.geom)) > 1e-12
+    """)
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE _notch_cn AS
+        SELECT t.rnid, o.rowid AS orid, o.geom FROM _notch_ct t
+        JOIN "{table}" o ON ST_Intersects(o.geom, t.geom)
+    """)
+    conn.execute("""--sql
+        CREATE OR REPLACE TABLE _notch_ce AS
+        SELECT t.rnid, ST_Difference(any_value(t.geom), coalesce(
+            ST_Union_Agg(n.geom), 'POLYGON EMPTY'::GEOMETRY)) AS own
+        FROM _notch_ct t
+        LEFT JOIN (SELECT * FROM _notch_cn WHERE orid <> rnid) n USING (rnid)
+        GROUP BY t.rnid
+    """)
+    conn.execute("""--sql
+        CREATE OR REPLACE TABLE _notch_ch AS
+        SELECT e.rnid AS owner, n.rnid AS gainer, e.own, n.geom
+        FROM _notch_ce e JOIN _notch_all n ON ST_Intersects(n.geom, e.own)
+    """)
+    bad = conn.execute("""--sql
+        SELECT list(DISTINCT gainer ORDER BY gainer) FROM _notch_ch
+        WHERE gainer <> owner AND ST_Area(ST_Intersection(own, geom)) > 1e-12
     """).fetchall()[0][0]
+    for tmp in ("_notch_ct", "_notch_cn", "_notch_ce", "_notch_ch"):
+        conn.execute(f"DROP TABLE IF EXISTS {tmp}")
     if bad:
         msg = f"closing notches gave row(s) {bad} land another unit held alone"
         raise RuntimeError(msg)
