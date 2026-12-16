@@ -83,7 +83,9 @@ Run `topo-tools topo-clean --help` for the full, always-current option list.
    notch row, `close_notches()` first moves each flagged endpoint onto the
    other unit, on a copy of `{name}_01`, and the clean runs on that copy.
    An endpoint touching a third unit stays put, since moving it would cut
-   a wedge out of one unit that no other unit fills.
+   a wedge out of one unit that no other unit fills. The fix only hands
+   out gap space: each of the pair loses any land another unit held
+   alone, and land in an enclosed gap goes back to the unit that held it.
 4. **`_04_outputs`**: validates `{name}_03` via `finalize_geometry()` (raising on invalid
    edges, micro-polygons and gaps at or below the fill target), logs
    (never raises on) any gaps still unfilled by design, and exports the
