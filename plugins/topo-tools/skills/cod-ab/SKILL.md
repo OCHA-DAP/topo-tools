@@ -285,11 +285,12 @@ and leave its `gap` rows unreviewed.
    `{iso3}` in any case. When none does, ask whether the whole file is
    this country (then drop the `WHERE`), or which column and value select
    it; when matching columns select different features, ask which:
-   `COPY (SELECT * FROM '00_shared/{admin0}.parquet' WHERE trim(upper("{column}"::VARCHAR)) = upper('{iso3}')) TO '02_working/{iso3}/{version}/03_edge_matching/{iso3}_admin0.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2')`.
+   `COPY (SELECT * REPLACE (ST_Transform(geometry, 'OGC:CRS84') AS geometry) FROM '00_shared/{admin0}.parquet' WHERE trim(upper("{column}"::VARCHAR)) = upper('{iso3}')) TO '02_working/{iso3}/{version}/03_edge_matching/{iso3}_admin0.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2')`.
 
    After `edge-match`, measure each stage 2 unit's area inside the
    reference admin0 with DuckDB (`spatial` loaded,
-   `SET geometry_always_xy = true`, `ST_Area_Spheroid`). A unit with none
+   `SET geometry_always_xy = true`,
+   `ST_Area(ST_Transform(ST_Intersection(unit, admin0), 'EPSG:6933'))`). A unit with none
    inside is dropped (their count matches the issues file's `clip-empty`
    rows); one with under half inside is partly cut. Dropping units is a
    defect: when any unit is dropped, stop and report
