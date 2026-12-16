@@ -420,6 +420,28 @@ def test_filled_down_unit_gets_no_finer_point(tmp_path):
     assert rows == [("P1", 1), ("P2", 1), ("A1", 2), ("A2", 2)]
 
 
+def test_level_of_only_filled_down_units_gets_no_points(tmp_path):
+    rows = [
+        {**r, "adm1_name": r["adm1_pcode"], "adm2_name": r["adm2_pcode"], "level": 1}
+        for r in _ROWS
+    ]
+    input_path = tmp_path / "filled.parquet"
+    output_path = tmp_path / "points.parquet"
+    _write_synthetic(input_path, rows)
+    package_points(
+        input_path,
+        output_path,
+        name_field="adm{n}_name",
+        code_field="adm{n}_pcode",
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        rows = conn.execute(
+            f"SELECT pcode, level FROM '{output_path}' ORDER BY pcode"
+        ).fetchall()
+    assert rows == [("P1", 1), ("P2", 1)]
+
+
 def test_step_reuse(admin2_input, tmp_path):
     output_path = tmp_path / "points.parquet"
     work_dir = tmp_path / "work"

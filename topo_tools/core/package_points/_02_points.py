@@ -101,7 +101,7 @@ def _identity_families(  # noqa: PLR0913
     )
 
 
-def main(  # noqa: C901, PLR0913, PLR0915
+def main(  # noqa: C901, PLR0912, PLR0913, PLR0915
     conn: DuckDBPyConnection,
     name: str,
     levels: list[int],
@@ -184,6 +184,10 @@ def main(  # noqa: C901, PLR0913, PLR0915
                     SELECT fid FROM "{depths}" WHERE depth IS NULL OR depth >= {n}
                 )
             """)
+            if not conn.execute(f'SELECT 1 FROM "{source}" LIMIT 1').fetchall():
+                logger.info("level %d has no units of its own, writing no points", n)
+                conn.execute(f'DROP VIEW IF EXISTS "{source}"')
+                continue
 
         # Points carry only their own level's identity; metadata stays on polygons.
         keep = {*group_by, *own, "fid", "geom"}

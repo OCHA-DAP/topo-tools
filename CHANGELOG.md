@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `package-points` and `package` write no points for a level made up only
+  of units filled down from a coarser level, and log it. In 0.28.0 and
+  0.29.0 that case raised a `TypeError`.
+
 ## [0.29.0] - 2026-12-15
 
 ### Added
