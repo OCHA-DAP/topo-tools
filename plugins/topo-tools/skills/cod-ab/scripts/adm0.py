@@ -4,7 +4,7 @@
 #     "duckdb",
 # ]
 # ///
-"""Write the admin0 name columns into the stage 5 name-checked file, in place.
+"""Write the admin0 name columns into the stage 5 name-checked files, in place.
 
 Run from the workspace root after the final name-detect:
 
@@ -52,14 +52,23 @@ def m49_row(iso3: str) -> dict[str, str] | None:
     return next((r for r in rows if r["iso3"] == iso3.upper()), None)
 
 
-def named_file(working: Path, iso3: str) -> Path:
-    """Return the one {iso3}_admin{n}.parquet in 05_names/."""
+def named_files(working: Path, iso3: str, supplemental: list[int]) -> list[Path]:
+    """Return the base and each supplemental {iso3}_admin{n}.parquet in 05_names/."""
     folder = working / "05_names"
-    pattern = rf"{re.escape(iso3)}_admin\d+\.parquet"
-    files = [p for p in folder.glob("*.parquet") if re.fullmatch(pattern, p.name)]
-    if len(files) != 1:
-        sys.exit(f"expected one {iso3}_admin{{n}}.parquet in {folder}, got {files}")
-    return files[0]
+    pattern = rf"{re.escape(iso3)}_admin(\d+)\.parquet"
+    files = {
+        int(m.group(1)): p
+        for p in folder.glob("*.parquet")
+        if (m := re.fullmatch(pattern, p.name))
+    }
+    base = sorted(set(files) - set(supplemental))
+    missing = sorted(set(supplemental) - set(files))
+    if len(base) != 1 or missing:
+        sys.exit(
+            f"expected one base {iso3}_admin{{n}}.parquet in {folder} plus "
+            f"supplemental_levels {supplemental}, got {sorted(files.values())}"
+        )
+    return [files[n] for n in [*base, *sorted(supplemental)]]
 
 
 def adm0_names(
@@ -79,23 +88,20 @@ def adm0_names(
     return names
 
 
-def main() -> None:
-    """Fill or add every admin0 name column, exiting non-zero on any mismatch."""
-    parser = argparse.ArgumentParser(description="Write admin0 names from M49.")
-    parser.add_argument("iso3", help="Country ISO3 code (e.g. syr)")
-    parser.add_argument("version", help="Dataset version (e.g. v01)")
-    parser.add_argument("--code-field", default="adm{n}_code")
-    parser.add_argument("--name-field", default="adm{n}_name")
-    args = parser.parse_args()
-    iso3 = args.iso3.lower()
-    working = Path("02_working") / iso3 / args.version
-    record = json.loads((working / "metadata.json").read_text(encoding="utf-8"))
-    path = named_file(working, iso3)
-
+def write_names(  # noqa: PLR0913
+    path: Path,
+    *,
+    iso3: str,
+    record: dict,
+    m49: dict[str, str] | None,
+    code_field: str,
+    name_field: str,
+) -> None:
+    """Fill or add every admin0 name column in one file."""
     conn = duckdb.connect()
     conn.execute("INSTALL spatial; LOAD spatial;")
     columns = [r[0] for r in conn.execute(f"DESCRIBE FROM '{path}'").fetchall()]
-    name1 = args.name_field.format(n=1)
+    name1 = name_field.format(n=1)
     level1_names = [c for c in columns if re.fullmatch(rf"{re.escape(name1)}\d*", c)]
     languages = record.get("name_languages", [])
     if len(languages) != len(level1_names):
@@ -104,10 +110,9 @@ def main() -> None:
             f"{len(level1_names)} level 1 name columns {level1_names}"
         )
 
-    code0 = args.code_field.format(n=0)
+    code0 = code_field.format(n=0)
     if code0 not in columns:
         sys.exit(f"{path.name} has no {code0!r}; run code-create with --code-field")
-    m49 = m49_row(iso3)
     codes = {
         r[0]
         for r in conn.execute(f"SELECT DISTINCT \"{code0}\" FROM '{path}'").fetchall()
@@ -118,7 +123,7 @@ def main() -> None:
     if len(codes) != 1 or not codes <= allowed - {""}:
         sys.exit(f"{code0} holds {sorted(codes, key=str)}, expected one of {allowed}")
 
-    name0 = args.name_field.format(n=0)
+    name0 = name_field.format(n=0)
     targets = [name0 + c.removeprefix(name1) for c in level1_names]
     values = dict(
         zip(
@@ -144,7 +149,30 @@ def main() -> None:
     )
     tmp.replace(path)
     for target in targets:
-        log.info("%s = %s", target, values[target])
+        log.info("%s: %s = %s", path.name, target, values[target])
+
+
+def main() -> None:
+    """Fill or add every admin0 name column, exiting non-zero on any mismatch."""
+    parser = argparse.ArgumentParser(description="Write admin0 names from M49.")
+    parser.add_argument("iso3", help="Country ISO3 code (e.g. syr)")
+    parser.add_argument("version", help="Dataset version (e.g. v01)")
+    parser.add_argument("--code-field", default="adm{n}_code")
+    parser.add_argument("--name-field", default="adm{n}_name")
+    args = parser.parse_args()
+    iso3 = args.iso3.lower()
+    working = Path("02_working") / iso3 / args.version
+    record = json.loads((working / "metadata.json").read_text(encoding="utf-8"))
+    m49 = m49_row(iso3)
+    for path in named_files(working, iso3, record.get("supplemental_levels", [])):
+        write_names(
+            path,
+            iso3=iso3,
+            record=record,
+            m49=m49,
+            code_field=args.code_field,
+            name_field=args.name_field,
+        )
 
 
 if __name__ == "__main__":

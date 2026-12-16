@@ -370,10 +370,11 @@ and leave its `gap` rows unreviewed.
    from `name-clean` and `{iso3}_admin{n}_name_issues.parquet` from the
    final `name-detect`. Then run
    `uv run <skill-dir>/scripts/adm0.py {iso3} {version}` with the stage 4
-   templates. It writes the official UN M49 admin0 names for the six UN
-   languages, and takes any other language, or an area not in M49, from
-   `metadata.json`'s `adm0_names` (`{"sq": "..."}`). On a missing name,
-   ask the user for it, add it to `adm0_names`, then rerun.
+   templates. It writes admin0 names into the base and every supplemental
+   layer: the official UN M49 names for the six UN languages, and names
+   for any other language, or an area not in M49, from `metadata.json`'s
+   `adm0_names` (`{"sq": "..."}`). On a missing name, ask the user
+   for it, add it to `adm0_names`, then rerun.
 6. [Packaging](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/6-packaging/how-to.md)
 
    Admin0 is always an output. Before packaging, ask which layout to
