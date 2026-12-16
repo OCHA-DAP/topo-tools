@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `edge-extend`, `edge-match` and `topo-clean` close notches without giving
+  a unit land a neighbour held alone. In 0.29.2 and earlier, the closed edge
+  could cut across a bend in the neighbour's boundary: on the World Bank
+  ADM0 layer, South Africa took 14,127 m² of Namibia. A notch that can close
+  only by taking a neighbour's land stays open as a `notch` row, and the
+  result no longer depends on the thread count.
+
 ## [0.29.2] - 2026-12-16
 
 ### Changed
