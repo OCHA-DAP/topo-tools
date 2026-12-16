@@ -281,7 +281,8 @@ and leave its `gap` rows unreviewed.
    which when there are several), which may cover many countries, else
    `00a_old/{iso3}_admin0.parquet`. When neither exists, ask for one as in
    setup step 3. Extract the country from `00_shared/` with DuckDB
-   (`spatial` loaded), filtering on a column whose values include
+   (`spatial` loaded, `SET geometry_always_xy = true`; drop the `REPLACE`
+   when `DESCRIBE` shows the geometry with no CRS), filtering on a column whose values include
    `{iso3}` in any case. When none does, ask whether the whole file is
    this country (then drop the `WHERE`), or which column and value select
    it; when matching columns select different features, ask which:
