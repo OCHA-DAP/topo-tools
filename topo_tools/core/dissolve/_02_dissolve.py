@@ -41,7 +41,9 @@ def _distinct_counts(
     counts_sql = ", ".join(
         f'COUNT(DISTINCT "{c}") AS "__auto_{i}"' for i, c in enumerate(columns)
     )
-    summary_sql = ", ".join(f'MAX("__auto_{i}")' for i in range(len(columns)))
+    summary_sql = ", ".join(
+        f'COALESCE(MAX("__auto_{i}"), 0)' for i in range(len(columns))
+    )
     row = conn.execute(f"""--sql
         WITH counts AS (
             SELECT {group_by_sql}, {counts_sql}

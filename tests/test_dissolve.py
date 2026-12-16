@@ -127,3 +127,11 @@ def test_ungrouped_dissolve_with_no_kept_column(conn):
     dissolve_stage.main(conn, "t_geo", "t_out", group_by=[])
     columns = [row[0] for row in conn.execute('DESCRIBE "t_out"').fetchall()]
     assert columns == ["fid", "geom"]
+
+
+def test_empty_input_dissolves_to_empty_table(conn):
+    conn.execute("CREATE TABLE t_empty AS SELECT * FROM t_01 WHERE false")
+    dissolve_stage.main(conn, "t_empty", "t_02", group_by=["adm1_pcode"])
+    assert conn.execute("SELECT count(*) FROM t_02").fetchall()[0][0] == 0
+    columns = {r[0] for r in conn.execute("DESCRIBE t_02").fetchall()}
+    assert {"adm1_pcode", "adm2_name", "geom"} <= columns
