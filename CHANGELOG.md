@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-16
+
 ### Changed
 
 - `edge-match`, `edge-mosaic`, `schema-join`, `change` and `code-update`
@@ -1324,7 +1326,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.1...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.2...HEAD
+[0.29.2]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.27.0...v0.28.0
