@@ -112,7 +112,7 @@ Intersection crumbs below `INTERSECTION_SLIVER_DEG2` (`1e-12` deg², ~1cm²,
 ported as-is from JS) are dropped by their raw, untransformed degree² area,
 a cheap pre-filter before the equal-area transform, which is only ever
 applied to surviving intersection geometry (not the whole layer, to bound
-the cost). Areas and ratios use `EPSG:8857` (Equal Earth), matching `edge-match`'s
+the cost). Areas and ratios use `EPSG:6933` (NSIDC EASE-Grid 2.0, equal-area), matching `edge-match`'s
 own reasoning for avoiding raw `EPSG:4326` degree-area bias toward
 higher-latitude units. `EQUAL_AREA_CRS` lives in the shared
 `core/constants.py` and is imported from there, not duplicated as a
