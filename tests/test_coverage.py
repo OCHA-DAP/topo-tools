@@ -713,6 +713,30 @@ def test_close_notches_survives_slivers_that_pinch_on_their_own_edge():
         assert set(types) <= {"POLYGON", "MULTIPOLYGON"}
 
 
+@pytest.mark.parametrize(
+    ("name", "pairs", "left"),
+    [("nam_zaf_notch", 1, 0), ("ner_hole_notch", 1, 0), ("ukr_cross_pair_notch", 4, 2)],
+)
+def test_close_notches_never_takes_a_neighbours_land(name, pairs, left):
+    fixture = Path(__file__).parent / "fixtures" / f"{name}.parquet"
+    with duckdb.connect() as conn:
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        conn.execute(f"""
+            CREATE TABLE units AS
+            SELECT row_number() OVER (ORDER BY adm0_id) AS fid, geometry AS geom
+            FROM '{fixture}' ORDER BY fid
+        """)
+        conn.execute("CREATE TABLE before AS SELECT * FROM units")
+        assert close_notches(conn, "units") == pairs
+        assert detect_notches(conn, "units", "after") == left
+        taken = conn.execute("""
+            SELECT max(ST_Area(ST_Intersection(u.geom, ST_Difference(o.geom, s.geom))))
+            FROM units u JOIN before s USING (fid)
+            JOIN before o ON o.fid <> u.fid
+        """).fetchall()[0][0]
+        assert taken == pytest.approx(0, abs=1e-12)
+
+
 @pytest.mark.parametrize(("rise_m", "notches"), [(15, 1), (22, 0)])
 def test_open_wedge_is_a_notch_only_within_the_move_limit(rise_m, notches):
     with duckdb.connect() as conn:

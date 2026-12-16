@@ -32,7 +32,8 @@ detection stage directly rather than owning separate logic (see
   touches no third unit, and merging any gap those moves enclose (bounded
   by the two units and their neighbours, with no other unit inside it)
   into whichever of the two shares more of its border (see
-  `docs/adr/0139`). A notch left open MUST be reported with `fixed` FALSE.
+  `docs/adr/0139`). A unit MUST NOT gain land another unit held alone (see
+  `docs/adr/0164`). A notch left open MUST be reported with `fixed` FALSE.
 - The default gap-fill behavior (reached by omitting `--maximum-gap-width`,
   not a named mode) MUST fill a gap only if its width is at or below
   `SNAP_TOLERANCE`, regardless of shape.
