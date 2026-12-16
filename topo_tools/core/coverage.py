@@ -2071,7 +2071,7 @@ def _project_notch_side_sql(  # noqa: PLR0913 (each param is a distinct required
 
 
 def _drop_others_land(conn: DuckDBPyConnection, table: str, ua: int, ub: int) -> None:
-    """Remove from ua and ub any land another unit held in `table` and they didn't.
+    """Remove from ua and ub land others hold now or in `table` that they didn't hold.
 
     Gap space both moved sides claim stays with ua.
     """
@@ -2084,25 +2084,33 @@ def _drop_others_land(conn: DuckDBPyConnection, table: str, ua: int, ub: int) ->
                 o.nb, ST_Difference(ST_Union(ST_Union(r.a, r.nbr), o.na), r.b)
             )), 3)
         FROM (
-            SELECT a.geom AS a, b.geom AS b,
-                   (SELECT coalesce(ST_Union_Agg(x.geom), 'POLYGON EMPTY'::GEOMETRY)
-                    FROM "{table}" x, _notch_w w
-                    WHERE x.rowid NOT IN ({ua}, {ub}) AND ST_Intersects(x.geom, w.win))
-                       AS nbr
+            SELECT a.geom AS a, b.geom AS b, ST_Union(
+                       (SELECT coalesce(ST_Union_Agg(x.geom), 'POLYGON EMPTY'::GEOMETRY)
+                        FROM "{table}" x, _notch_w w
+                        WHERE x.rowid NOT IN ({ua}, {ub})
+                          AND ST_Intersects(x.geom, w.win)),
+                       (SELECT coalesce(ST_Union_Agg(x.geom), 'POLYGON EMPTY'::GEOMETRY)
+                        FROM _notch_all x, _notch_w w
+                        WHERE x.rnid NOT IN ({ua}, {ub})
+                          AND ST_Intersects(x.geom, w.win))
+                   ) AS nbr
             FROM "{table}" a, "{table}" b WHERE a.rowid = {ua} AND b.rowid = {ub}
         ) r
     """)
 
 
-def _check_notch_land(conn: DuckDBPyConnection, table: str) -> None:
-    """Raise if closing notches moved land any unit held alone to another unit."""
+def _notch_pair_takes_land(
+    conn: DuckDBPyConnection, table: str, ua: int, ub: int
+) -> bool:
+    """Whether fixed ua or ub holds land another unit held alone in `table`."""
     # Separate statements keep each spatial predicate alone in its ON clause.
     conn.execute(f"""--sql
         CREATE OR REPLACE TABLE _notch_ct AS
         SELECT x.rowid AS rnid, x.geom FROM "{table}" x
         WHERE x.rowid IN (
             SELECT t.rowid FROM "{table}" t
-            JOIN _notch_pairs p ON ST_Intersects(t.geom, p.win)
+            JOIN (SELECT na AS g FROM _notch_one UNION ALL SELECT nb FROM _notch_one) n
+              ON ST_Intersects(t.geom, n.g)
         )
     """)
     conn.execute(f"""--sql
@@ -2118,20 +2126,16 @@ def _check_notch_land(conn: DuckDBPyConnection, table: str) -> None:
         LEFT JOIN (SELECT * FROM _notch_cn WHERE orid <> rnid) n USING (rnid)
         GROUP BY t.rnid
     """)
-    conn.execute("""--sql
-        CREATE OR REPLACE TABLE _notch_ch AS
-        SELECT e.rnid AS owner, n.rnid AS gainer, e.own, n.geom
-        FROM _notch_ce e JOIN _notch_all n ON ST_Intersects(n.geom, e.own)
-    """)
-    bad = conn.execute("""--sql
-        SELECT list(DISTINCT gainer ORDER BY gainer) FROM _notch_ch
-        WHERE gainer <> owner AND ST_Area(ST_Intersection(own, geom)) > 1e-12
+    taken = conn.execute(f"""--sql
+        SELECT count(*) FROM _notch_ce e,
+             (SELECT {ua} AS rnid, na AS g FROM _notch_one
+              UNION ALL SELECT {ub}, nb FROM _notch_one) f
+        WHERE e.rnid <> f.rnid AND ST_Intersects(e.own, f.g)
+          AND ST_Area(ST_Intersection(e.own, f.g)) > 1e-12
     """).fetchall()[0][0]
-    for tmp in ("_notch_ct", "_notch_cn", "_notch_ce", "_notch_ch"):
+    for tmp in ("_notch_ct", "_notch_cn", "_notch_ce"):
         conn.execute(f"DROP TABLE IF EXISTS {tmp}")
-    if bad:
-        msg = f"closing notches gave row(s) {bad} land another unit held alone"
-        raise RuntimeError(msg)
+    return taken > 0
 
 
 def _fill_enclosed_notch_gaps(
@@ -2197,9 +2201,11 @@ def _fill_enclosed_notch_gaps(
                    ST_Difference(b.geom, a.geom) AS bx,
                    ST_Difference(
                        (SELECT coalesce(ST_Union_Agg(y.geom), 'POLYGON EMPTY'::GEOMETRY)
-                        FROM "{table}" y, _notch_w w
-                        WHERE y.rowid NOT IN ({ua}, {ub})
-                          AND ST_Intersects(y.geom, w.win)),
+                        FROM "{table}" y
+                        WHERE y.rowid NOT IN ({ua}, {ub}) AND y.rowid IN (
+                            SELECT z.rowid FROM "{table}" z
+                            JOIN _notch_holes h ON ST_Intersects(z.geom, h.h)
+                        )),
                        ST_Union(a.geom, b.geom)
                    ) AS ox
             FROM "{table}" a, "{table}" b WHERE a.rowid = {ua} AND b.rowid = {ub}
@@ -2208,7 +2214,7 @@ def _fill_enclosed_notch_gaps(
 
 
 def close_notches(conn: DuckDBPyConnection, table: str) -> int:
-    """Close `table`'s notches in place; return the number of unit pairs touched.
+    """Close `table`'s notches in place; return the number of unit pairs closed.
 
     Endpoints of flagged segments move exactly onto the other unit, inside a
     window per pair; callers run coverage_clean() after for any leftover mismatch.
@@ -2254,6 +2260,7 @@ def close_notches(conn: DuckDBPyConnection, table: str) -> int:
         )
         GROUP BY ua, ub
     """)
+    skipped = 0
     for ua, ub in pairs:
         lim = conn.execute(
             "SELECT lim FROM _notch_pairs WHERE ua = ? AND ub = ?", [ua, ub]
@@ -2300,12 +2307,15 @@ def close_notches(conn: DuckDBPyConnection, table: str) -> int:
         """)
         _drop_others_land(conn, table, ua, ub)
         _fill_enclosed_notch_gaps(conn, table, ua, ub)
+        if _notch_pair_takes_land(conn, table, ua, ub):
+            logger.warning("notch between rows %d and %d left open", ua, ub)
+            skipped += 1
+            continue
         for rnid, col in ((ua, "na"), (ub, "nb")):
             conn.execute(f"""--sql
                 UPDATE _notch_all SET geom = (SELECT {col} FROM _notch_one)
                 WHERE rnid = {rnid}
             """)
-    _check_notch_land(conn, table)
     conn.execute(f"""--sql
         UPDATE "{table}" t SET geom = a.geom FROM _notch_all a
         WHERE t.rowid = a.rnid
@@ -2313,5 +2323,6 @@ def close_notches(conn: DuckDBPyConnection, table: str) -> int:
     """)
     for tmp in _NOTCH_TMP + _NOTCH_FIX_TMP:
         conn.execute(f"DROP TABLE IF EXISTS {tmp}")
-    logger.info("closed notches between %d unit pair(s) in %s", len(pairs), table)
-    return len(pairs)
+    closed = len(pairs) - skipped
+    logger.info("closed notches between %d unit pair(s) in %s", closed, table)
+    return closed

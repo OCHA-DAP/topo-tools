@@ -737,6 +737,20 @@ def test_close_notches_never_takes_a_neighbours_land(name, pairs, left):
         assert taken == pytest.approx(0, abs=1e-12)
 
 
+def test_close_notches_leaves_a_pair_open_when_it_would_take_land(monkeypatch):
+    monkeypatch.setattr(coverage, "_notch_pair_takes_land", lambda *_: True)
+    with duckdb.connect() as conn:
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        _wedge(conn, [(600, 0.1)])
+        conn.execute("CREATE TABLE before AS SELECT * FROM units")
+        assert close_notches(conn, "units") == 0
+        same = conn.execute("""
+            SELECT bool_and(ST_Equals(u.geom, b.geom))
+            FROM units u JOIN before b USING (fid)
+        """).fetchone()[0]
+        assert same
+
+
 @pytest.mark.parametrize(("rise_m", "notches"), [(15, 1), (22, 0)])
 def test_open_wedge_is_a_notch_only_within_the_move_limit(rise_m, notches):
     with duckdb.connect() as conn:
