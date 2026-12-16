@@ -24,9 +24,9 @@ NOTCH_MAX_GAP_RATIO = 1 / 10
 SLIVER_GAP_MAX_RATIO = 0.2
 # Degrees around a notch inside which its two units are cut and rebuilt.
 NOTCH_WINDOW_MARGIN = 0.002
-# Equal Earth, used by match/change to rank/compute areas for cross-polygon
-# area comparison (never stored).
-EQUAL_AREA_CRS = "EPSG:8857"
+# Equal-area CRS (NSIDC EASE-Grid 2.0) for cross-polygon area comparison
+# (never stored).
+EQUAL_AREA_CRS = "EPSG:6933"
 # Every geometry is read, stored, and written tagged with this CRS (WGS84
 # lon/lat, the GeoParquet default, so its `geo` metadata omits the crs key).
 CRS = "OGC:CRS84"
