@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `edge-match`, `edge-mosaic`, `schema-join`, `change` and `code-update`
   measure overlap areas in EPSG:6933 (NSIDC EASE-Grid 2.0) instead of
-  Equal Earth (EPSG:8857). Overlap ratios shift by at most about 0.1%.
+  Equal Earth (EPSG:8857). Overlap ratios shift by about 0.2% or less.
 
 ## [0.29.1] - 2026-12-16
 
