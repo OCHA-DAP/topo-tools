@@ -44,7 +44,7 @@ _DTYPE_KIND_TO_SQL = {
 
 def _connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
-    con.execute("INSTALL spatial; LOAD spatial;")
+    con.execute("INSTALL spatial; LOAD spatial; SET geometry_always_xy = true;")
     return con
 
 
@@ -150,7 +150,13 @@ def convert_layer(  # noqa: PLR0913
         total += n
         offset += _CHUNK_SIZE
 
-    con.execute(f"COPY {table} TO '{dst}' ({_COPY_OPTIONS})")
+    source = table
+    if crs is not None:
+        source = (
+            f"(SELECT * REPLACE (ST_Transform(geometry, 'OGC:CRS84') AS geometry) "
+            f"FROM {table})"
+        )
+    con.execute(f"COPY {source} TO '{dst}' ({_COPY_OPTIONS})")
     con.execute(f"DROP TABLE {table}")
     log.info("  %s: %s features", dst.name, f"{total:,}")
 
