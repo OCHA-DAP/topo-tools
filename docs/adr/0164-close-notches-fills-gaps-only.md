@@ -10,7 +10,7 @@ Moving a flagged endpoint onto the other unit joins the moved vertices with stra
 
 ## Decision
 
-- Every rule compares against the input geometry, never a geometry an earlier pair changed, and pairs run in a fixed order.
+- Whether a unit held land alone is judged on the input geometry, never a geometry an earlier pair changed, and pairs run in a fixed order.
 - After the moves, each of the pair loses any land that the other unit, or a neighbour in the window, holds or held and it didn't. Gap space both sides claim goes to the first unit of the pair.
 - Land in an enclosed gap that one of the pair held alone goes back to that unit, land a third unit held stays open, and the rest merges into the unit sharing more of its border.
 - A unit may still give up its own land to the gap, which keeps notches closing where both units step back from a pinch.
