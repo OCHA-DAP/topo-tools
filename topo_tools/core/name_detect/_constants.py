@@ -34,6 +34,9 @@ PER_NAME_KINDS = (
 
 PLACEHOLDER_TOKENS = ("n/a", "n_a", "n.a.", "null", "none", "unknown", "undefined")
 
+# A level column with at most this many values is a unit type, shown in reasons.
+ATTRIBUTE_MAX_VALUES = 10
+
 # A sibling name column is checked for blanks only when it is mostly filled.
 SIBLING_FILLED_SHARE = 0.9
 

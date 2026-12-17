@@ -42,7 +42,7 @@ sidebar:
   | `blank-name` | error | NULL, empty or whitespace only |
   | `placeholder-name` | error | `n/a`, `n_a`, `n.a.`, `null`, `none`, `unknown`, `undefined`, punctuation only, or the unit's own code |
   | `encoding-artifact` | error | U+FFFD, a C1 control character, `Ã` or `Â` followed by a continuation byte, `â€`, or any other UTF-8 lead byte read as cp1252 when it repairs to plausible Latin text |
-  | `duplicate-name` | warn | the same name for different codes under one parent |
+  | `duplicate-name` | warn | the same name for different codes under one parent; the reason lists each unit's values in the level's columns that hold at most 10 values shared across units, such as a unit type |
   | `normalized-duplicate-name` | warn | names under one parent equal after ignoring case and punctuation between letters, or, for Latin names, accents when one of them has none |
   | `invisible-character` | warn | a format or control character, or a space other than U+0020; ZWNJ and ZWJ are allowed |
   | `unnormalized-unicode` | warn | NFC would compose characters (an accent stored as a separate character) |

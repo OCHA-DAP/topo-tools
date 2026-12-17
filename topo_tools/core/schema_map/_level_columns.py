@@ -8,15 +8,20 @@ from duckdb import DuckDBPyConnection
 from topo_tools.core.duckdb_utils import quote_identifier
 from topo_tools.core.schema_map._02_map import (
     _WINNER_MAX_COLLAPSE_RATIO,
-    _common_prefix,
     _has_geometry_column,
     _spatially_coherent,
     resolve_columns,
 )
+from topo_tools.core.schema_map._anchors import (
+    _anchor_columns,
+    _is_functionally_dependent,
+    _level_anchors,
+    _strip_anchor,
+    is_level_identity_column,
+)
 from topo_tools.core.schema_map._constants import CONFIDENCE_SUPPLEMENTAL
 from topo_tools.core.schema_map._target_schema import DEFAULT_TARGET_SCHEMA
 
-_MIN_LEVELS_TO_DIFF = 2
 _LEVEL_DIGIT_RE = re.compile(r"\d+")
 _MIN_PAIRS_FOR_LEAF_TOLERANCE = 2
 
@@ -32,66 +37,9 @@ class LevelColumns:
     is_root: bool = False
 
 
-def _common_prefix_suffix(names: list[str]) -> tuple[str, str]:
-    """Return the run every name shares at the start, then at the end."""
-    prefix = _common_prefix(names)
-    remainders = [n[len(prefix) :] for n in names]
-    suffix = _common_prefix([r[::-1] for r in remainders])[::-1]
-    return prefix, suffix
-
-
-def _level_anchors(code_columns: dict[int, str]) -> dict[int, tuple[str, str, str]]:
-    """Each level's own (prefix, anchor, suffix) split, diffed against every other."""
-    if len(code_columns) < _MIN_LEVELS_TO_DIFF:
-        return {}
-    prefix, suffix = _common_prefix_suffix(list(code_columns.values()))
-    anchors: dict[int, tuple[str, str, str]] = {}
-    for level, name in code_columns.items():
-        anchor = name[len(prefix) : len(name) - len(suffix)]
-        if anchor:
-            anchors[level] = (prefix, anchor, suffix)
-    return anchors
-
-
-def is_level_identity_column(name: str, prefix: str, anchor: str, suffix: str) -> bool:
-    """Check name carries this level's own naming anchor, as a prefix or a suffix."""
-    return name.startswith(prefix + anchor) or name.endswith(anchor + suffix)
-
-
-def _strip_anchor(column: str, prefix: str, anchor: str, suffix: str) -> str:
-    """Remove a level's own anchor from column, leaving its shared naming kind."""
-    if column.startswith(prefix + anchor):
-        return column[len(prefix) + len(anchor) :]
-    return column[: len(column) - len(anchor) - len(suffix)]
-
-
 def _max_cardinality_column(rows: dict, columns: list[str]) -> str:
     """Pick the cluster member least collapsed by NULLs, as the depth indicator."""
     return max(columns, key=lambda c: rows[c].unique_count or 0)
-
-
-def _shared_length(names: list[str]) -> int:
-    prefix, suffix = _common_prefix_suffix(names)
-    return len(prefix) + len(suffix)
-
-
-def _anchor_columns(
-    group_by_by_level: dict[int, list[str]], codes: dict[int, str]
-) -> dict[int, str]:
-    """Each level's column to diff naming anchors on, sharing the most text."""
-    if len(codes) < _MIN_LEVELS_TO_DIFF:
-        return codes
-    best, best_length = codes, _shared_length(list(codes.values()))
-    reference_level = min(group_by_by_level, key=lambda k: len(group_by_by_level[k]))
-    for reference in group_by_by_level[reference_level]:
-        picked = {
-            level: max(cols, key=lambda c, r=reference: _shared_length([r, c]))
-            for level, cols in group_by_by_level.items()
-        }
-        picked[reference_level] = reference
-        if (length := _shared_length(list(picked.values()))) > best_length:
-            best, best_length = picked, length
-    return best
 
 
 def _resolve_levels(
@@ -117,24 +65,6 @@ def detect_level_anchors(
     """Each displayed level's (prefix, anchor, suffix) naming split."""
     _, _, anchors, display = _resolve_levels(conn, table)
     return {display.get(level, level): a for level, a in anchors.items()}
-
-
-def _is_functionally_dependent(
-    conn: DuckDBPyConnection, table: str, canonical_column: str, column: str
-) -> bool:
-    """Check column takes at most one non-null value per canonical_column group."""
-    canonical_id = quote_identifier(canonical_column)
-    other_id = quote_identifier(column)
-    variants = conn.execute(f"""--sql
-        SELECT MAX(variant_count) FROM (
-            SELECT COUNT(DISTINCT {other_id}) FILTER (WHERE {other_id} IS NOT NULL)
-                AS variant_count
-            FROM {quote_identifier(table)}
-            WHERE {canonical_id} IS NOT NULL
-            GROUP BY {canonical_id}
-        )
-    """).fetchone()[0]
-    return variants is None or variants <= 1
 
 
 def _display_levels(

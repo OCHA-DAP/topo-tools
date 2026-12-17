@@ -24,8 +24,10 @@ alternate spelling, a reference number, or a code or name from another
 source or an older version, and a code column can get a name target.
 Decide whether the release keeps each one: blank out its `target_column`
 to drop it, or correct its target to the next free
-`adm2_code1`/`adm2_name1`. A per-level extra such as a unit type takes the
-level's own prefix (`adm2_type`). Output columns follow the crosswalk's row
+`adm2_code1`/`adm2_name1`. `schema-map` maps a per-level extra, such as a
+unit type, to the level's own prefix (`adm2_type`) when its name carries
+that prefix and it has one value per unit, and warns about every column
+with several values that it leaves blank. Output columns follow the crosswalk's row
 order, so move rows to rearrange them. Then apply it:
 
     topo-tools schema-map admin2.parquet admin2_mapped.parquet --csv admin2_crosswalk.csv

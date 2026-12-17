@@ -34,7 +34,9 @@ relate to each other, never from column names or a fixed code shape:
    contain its parent's value is `code`; the other is `name`.
 4. **Bracket the leftovers.** A column that didn't join a level cleanly
    gets slotted in as `supplemental` if its cardinality fits between two
-   levels, or `ambiguous`/`unmatched` otherwise.
+   levels, or `ambiguous`/`unmatched` otherwise. One that carries a
+   level's naming anchor and has one value per unit of that level, such
+   as a unit type, becomes that level's `attribute`.
 5. **Write the crosswalk.** One row per source column, naming its target
    level/role, for a human to review and edit.
 6. **Apply it.** Rename each kept column to its target and drop the rest,
@@ -160,8 +162,9 @@ cleanup runs.
 A `target_column` of `null`/empty means "drop this column"; anything else
 is the new name to rename it to, including the column's own original name
 to keep it unchanged. Every `ambiguous`/`unmatched` row's `target_column`
-is empty, so a default run drops those columns; keeping one is an
-explicit edit a human makes.
+is empty, so a default run drops those columns, with one warning naming
+each that has more than one value; keeping one is an explicit edit a
+human makes.
 
 Applying rejects a crosswalk where two source columns share the same
 non-null `target_column`, or where a `target_column` collides with a
@@ -326,10 +329,12 @@ no warning.
    drops ADR-0057's position-based admin0 exclusion: `schema-map` has no country
    column to assume, so it can't tell a genuine admin0 constant from a
    coarsest-in-file level that merely isn't actually admin0). Everything
-   else becomes `supplemental` (a bracketed column that's a confirmed
-   coarser grouping over the level, see `docs/adr/0065`), `ambiguous`
-   (bracketed but failing the function check entirely), or `unmatched`,
-   `target_column` left empty in every case: applying drops a column
+   else becomes `attribute` (one level's per-unit extra, such as a unit
+   type, targeted at that level, see `docs/adr/0165`), `supplemental` (a
+   bracketed column that's a confirmed coarser grouping over the level,
+   see `docs/adr/0065`), `ambiguous` (bracketed but failing the function
+   check entirely), or `unmatched`, `target_column` left empty for the
+   last three: applying drops a column
    whose crosswalk `target_column` is empty, so keeping one under its
    own name is a decision a human makes by editing the crosswalk, not
    something `schema-map` assumes (see `docs/adr/0059`).
@@ -337,12 +342,11 @@ no warning.
 ## Confidence tiers
 
 A `code`/`name` row's `note` is empty: its `target_column` already
-encodes the level (e.g. `adm4_name`), and its `unique_count` already
-encodes the cardinality signal that used to live in `note`. An
-`ambiguous`/`supplemental` row has no `target_column`, so its `note`
-states its tier and level, in one of two fixed forms: `"ambiguous, level
-{k}"` or `"supplemental, superset of level {k}"` (see `docs/adr/0065`,
-`docs/adr/0066`).
+encodes the level (e.g. `adm4_name`), and its `unique_count` carries the
+cardinality signal. Every other tier's `note` states its tier and level
+in a fixed form: `"ambiguous, level {k}"`, `"supplemental, superset of
+level {k}"` (see `docs/adr/0065`, `docs/adr/0066`) or `"attribute, level
+{k}"`.
 
 - `code` / `name`: resolved into the discovered chain by embedding (or,
   absent embedding evidence, value shape) and position; a level resolves
@@ -355,6 +359,16 @@ states its tier and level, in one of two fixed forms: `"ambiguous, level
   Below that ratio it resolves `name` instead, numbered as a sibling.
 - `ambiguous`: landed at a resolved chain level but failed the function
   check entirely (neither a subset nor superset of the level).
+- `attribute`: an `ambiguous`/`unmatched` column, neither temporal nor
+  fractional, that carries one level's naming anchor and holds one value
+  per unit of that level, the same rule packaging uses to complete a
+  level's columns. A unit type with 3 values brackets into level 1 by
+  count but varies within level 1 units, so only the anchor and the
+  per-unit check place it at its own level. Its `note` reads
+  `"attribute, level {n}"`, and its target is the level's prefix, number
+  and the column's own remaining name (`adm3_type`). A target another row
+  already holds stays empty, noted `"attribute, level {n}, target {t}
+  taken"` (see `docs/adr/0165`).
 - `unmatched`: never joined the chain and never bracketed into any
   resolved level (e.g. a free-text `NOTES`/`SOURCE`-style column, or any
   column whose only resolvable level is a true constant); `note` is
