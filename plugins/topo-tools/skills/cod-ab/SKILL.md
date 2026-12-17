@@ -88,9 +88,9 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      `methodology_dataset`, and an unresolved one (no licence published,
      third-party data excluded) into `caveats`. If the user also dropped an
      old version, ask which one to compare against. For a user-supplied
-     old version, ask its version; `{version}` is the next one after it. Propose `{version}` and have the
-     user confirm it. Extract a
-     `.zip` into `01_inputs/` first with
+     old version, ask its version; `{version}` is the next one after it.
+     Propose `{version}` and have the user confirm it. Extract a `.zip`
+     into `01_inputs/` first with
      `uv run python -m zipfile -e {zip} 01_inputs/`, not `unzip` (it
      misreads non-UTF-8 member names), and treat each dataset inside it
      (`.shp`, `.gdb`, `.gpkg`, `.geojson`) as its own file. Convert each
