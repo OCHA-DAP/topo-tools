@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-17
+
+### Added
+
+- `edge-match` and `edge-mosaic` take `--restore-dropped`: an input polygon
+  dropped as `clip-empty` (or, without `--merge`, `unassigned`) that
+  intersects no overlay polygon is kept with its own geometry, as a
+  `restored` issue row, such as a small island a coarse admin0 misses. See
+  ADR 0166.
+- `package-capitals` reports a capital whose admin name differs from its
+  unit's as a `name-mismatch` warn row, with `supplied_name` and
+  `unit_name`. Name columns are paired by value, never by name.
+- `package`'s `_validate_summary.csv` counts the reference points and
+  capitals reports as stages `points` and `capitals`.
+- `schema-map` gives a column holding one value per unit of a level (a unit
+  type such as `adm3_type`) the `attribute` role, keeping it, and warns
+  about every column with several values it leaves without a target.
+  `name-detect`'s `duplicate-name` reason lists each unit's type values. See
+  ADR 0165.
+- cod-ab skill: stage 3 runs `edge-match --restore-dropped`; stage 5 writes
+  the previous release's GAUL admin0 code as `adm0_code1` and admin0 names
+  into every supplemental layer; a release candidate is exported only when
+  about to be shared, with its changelog against the previous release or
+  candidate in the review GDB; a supplemental layer's `notch` errors are
+  accepted.
+
+### Fixed
+
+- `package --reference-points` and `--capitals` link a lone unmatched row at
+  a level with one unit to that unit, and a code on several units to the one
+  whose polygon covers the row. A capital's admin0 code found by prefix
+  nesting is rewritten to the new code.
+- cod-ab skill: `convert.py to-parquet` writes layers in OGC:CRS84;
+  `convert.py to-gdb` stops on a layer name given twice; every stage and
+  `package` report has a review GDB layer name; stage 6 sets `update_type`
+  before writing metadata.
+
 ## [0.29.3] - 2026-12-16
 
 ### Fixed
@@ -1337,7 +1374,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.3...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.3...v0.30.0
 [0.29.3]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.0...v0.29.1
