@@ -273,7 +273,7 @@ and leave its `gap` rows unreviewed.
    `adm0_names`, as in `xjk/`), write the reference admin0 with
    `uv run <skill-dir>/scripts/locations.py outline {iso3} {version}`,
    the outline of the units the source replaces, instead of taking one as
-   below. After `edge-match` and measuring dropped units, run
+   below. After `edge-match` and measuring restored units, run
    `uv run <skill-dir>/scripts/locations.py append {output} {iso3} {version} --code-field {code column template, e.g. adm{n}_code}`,
    which adds the kept units, then `schema-fill` its
    `{output stem}_snapshot.parquet` into
