@@ -156,3 +156,33 @@ def test_package_writes_capitals(polygons, clean_capitals, tmp_path):
         ("P2",),
     ]
     assert (tmp_path / "web" / "admin2_capitals_issues.parquet").exists()
+
+
+@pytest.mark.parametrize(
+    ("parents", "expected"),
+    [(("a", "a", "b"), ["P1", "P1", "P2"]), (("x", "y", "z"), ["x", "y", "z"])],
+)
+def test_parent_code_found_by_nesting(polygons, tmp_path, caplog, parents, expected):
+    caps, out = tmp_path / "capitals.parquet", tmp_path / "out.parquet"
+    towns = [("a1", 2, 3), ("a2", 12, 3), ("b1", 2, 13)]
+    _capitals(
+        caps,
+        [
+            (2, f"Town {a2}", p, a2, None, x, y)
+            for p, (a2, x, y) in zip(parents, towns, strict=True)
+        ],
+    )
+    package_capitals(polygons, caps, out, *_FIELDS)
+    rows = _read(out, "adm2_pcode, adm1_pcode")
+    assert [r[1] for r in rows] == expected
+    assert [r[0] for r in rows] == ["A1", "A2", "B1"]
+    warned = "no single level-1 code column" in caplog.text
+    assert warned == (expected[0] == "x")
+
+
+def test_blank_column_never_nests(polygons, tmp_path, caplog):
+    caps, out = tmp_path / "capitals.parquet", tmp_path / "out.parquet"
+    _capitals(caps, [(2, "Town a1", "", "a1", None, 2, 3)])
+    package_capitals(polygons, caps, out, *_FIELDS)
+    assert _read(out, "adm1_pcode, loc_pcode") == [("", "A1")]
+    assert "no single level-1 code column nests the level-2 codes ([])" in caplog.text

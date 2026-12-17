@@ -57,6 +57,80 @@ def _rewrite_codes(
             )
 
 
+def _parent_columns(conn: DuckDBPyConnection, ln: Link) -> dict[int, str]:
+    """Find an unmatched coarsest level's column: its value starts each child code."""
+    per = dict(conn.execute(f'SELECT * FROM "{ln.per_level}"').fetchall())
+    level = min(ln.levels)
+    child = per.get(level + 1)
+    if level in per or child is None:
+        return {}
+    text = [
+        c
+        for c, t, *_ in conn.execute(f'DESCRIBE "{ln.ref}"').fetchall()
+        if t == "VARCHAR" and c not in per.values()
+    ]
+    nested = [
+        c
+        for c in text
+        if conn.execute(f"""--sql
+            SELECT count(*) > 0 AND bool_and(coalesce(
+                nullif(trim("{c}"), '') IS NOT NULL
+                AND length("{c}") < length("{child}")
+                AND starts_with("{child}", "{c}"), false))
+            FROM "{ln.ref}" WHERE nullif(trim("{child}"), '') IS NOT NULL
+        """).fetchall()[0][0]
+    ]
+    if len(nested) == 1:
+        return {level: nested[0]}
+    logger.warning(
+        "no single level-%d code column nests the level-%d codes (%s), "
+        "kept as supplied",
+        level,
+        level + 1,
+        nested,
+    )
+    return {}
+
+
+def _rewrite_parent_codes(  # noqa: PLR0913, PLR0917
+    conn: DuckDBPyConnection,
+    out: str,
+    gen: str,
+    units: str,
+    ln: Link,
+    depth_column: str,
+    parents: dict[int, str],
+) -> None:
+    """Replace each nested parent code with the unit containing its children."""
+    per = dict(conn.execute(f'SELECT * FROM "{ln.per_level}"').fetchall())
+    for level, col in parents.items():
+        child = per[level + 1]
+        conn.execute(f"""--sql
+            UPDATE "{out}" SET "{col}" = m.new
+            FROM (
+                SELECT r."{col}" AS val, min(p."{ln.code}") AS new
+                FROM "{ln.ref}" r
+                JOIN "{ln.lookup}" l ON l.level = {level + 1} AND l.val = r."{child}"
+                JOIN "{gen}" g ON g."{depth_column}" = l.level AND g.fid = l.gfid
+                JOIN "{units}" u ON u.level = {level} AND ST_Covers(u.geom, g.geom)
+                JOIN "{gen}" p ON p."{depth_column}" = u.level AND p.fid = u.fid
+                GROUP BY 1 HAVING count(DISTINCT u.fid) = 1
+            ) m
+            WHERE "{out}"."{col}" = m.val
+        """)
+        kept = conn.execute(f"""--sql
+            SELECT count(*) FROM "{out}"
+            WHERE "{col}" IS NOT NULL AND "{col}" NOT IN (
+                SELECT "{ln.code}" FROM "{gen}"
+                WHERE "{depth_column}" = {level} AND "{ln.code}" IS NOT NULL
+            )
+        """).fetchall()[0][0]
+        if kept:
+            logger.warning(
+                "%d %s value(s) match no single unit, kept as supplied", kept, col
+            )
+
+
 def _set_location_code(
     conn: DuckDBPyConnection, out: str, gen: str, ln: Link, depth_column: str
 ) -> bool:
@@ -137,7 +211,9 @@ def main(
         SELECT * FROM "{ln.ref}"
         WHERE fid NOT IN (SELECT rid FROM "{chk}" WHERE repeated)
     """)
+    parents = _parent_columns(conn, ln)
     _rewrite_codes(conn, out, gen, ln, depth_column)
+    _rewrite_parent_codes(conn, out, gen, units, ln, depth_column, parents)
     renamed = _set_location_code(conn, out, gen, ln, depth_column)
     order = [c for c in _columns(conn, out) if c != "geom"]
     if renamed:
