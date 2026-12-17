@@ -31,21 +31,37 @@ def _columns(conn: DuckDBPyConnection, table: str) -> list[str]:
     return [r[0] for r in conn.execute(f'DESCRIBE "{table}"').fetchall()]
 
 
-def _rewrite_codes(
-    conn: DuckDBPyConnection, out: str, gen: str, ln: Link, depth_column: str
+def _rewrite_codes(  # noqa: PLR0913, PLR0917
+    conn: DuckDBPyConnection,
+    out: str,
+    gen: str,
+    units: str,
+    ln: Link,
+    depth_column: str,
 ) -> None:
     """Replace each matched old code in the per-level code columns with its new one."""
     for level, col in conn.execute(f'SELECT * FROM "{ln.per_level}"').fetchall():
+        # A code on several units goes to the one covering the capital.
         conn.execute(f"""--sql
             UPDATE "{out}" SET "{col}" = m.new
             FROM (
-                SELECT l.val, min(g."{ln.code}") AS new
-                FROM "{ln.lookup}" l
-                JOIN "{gen}" g ON g."{depth_column}" = l.level AND g.fid = l.gfid
-                WHERE l.level = {level}
-                GROUP BY l.val HAVING count(DISTINCT l.gfid) = 1
+                WITH c AS (
+                    SELECT r.fid, l.gfid, ST_Covers(u.geom, r.geom) AS covers,
+                           count(*) OVER (PARTITION BY r.fid) AS n
+                    FROM "{out}" r
+                    JOIN (
+                        SELECT DISTINCT val, gfid FROM "{ln.lookup}"
+                        WHERE level = {level}
+                    ) l ON l.val = r."{col}"::VARCHAR
+                    JOIN "{units}" u ON u.level = {level} AND u.fid = l.gfid
+                )
+                SELECT c.fid, min(g."{ln.code}") AS new
+                FROM c
+                JOIN "{gen}" g ON g."{depth_column}" = {level} AND g.fid = c.gfid
+                WHERE c.n = 1 OR c.covers
+                GROUP BY c.fid HAVING count(DISTINCT c.gfid) = 1
             ) m
-            WHERE "{out}"."{col}"::VARCHAR = m.val
+            WHERE "{out}".fid = m.fid
         """)
         kept = conn.execute(f"""--sql
             SELECT count(*) FROM "{out}"
@@ -280,7 +296,7 @@ def main(
         WHERE fid NOT IN (SELECT rid FROM "{chk}" WHERE repeated)
     """)
     parents = _parent_columns(conn, ln)
-    _rewrite_codes(conn, out, gen, ln, depth_column)
+    _rewrite_codes(conn, out, gen, units, ln, depth_column)
     _rewrite_parent_codes(conn, out, gen, units, ln, depth_column, parents)
     renamed = _set_location_code(conn, out, gen, ln, depth_column)
     names = f"{name}_03_names"
