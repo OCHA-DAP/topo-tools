@@ -412,8 +412,9 @@ and leave its `gap` rows unreviewed.
    Package a supplemental layer at level `{n}` with
    `package --min-level {n} --no-block --output 06_packaging/supplemental/{iso3}_{x}.parquet`.
    Its `notch` errors are accepted: list their count for the user. Stop on
-   any other `error` row of its summary as for the base. Then move its `{iso3}_admin{n}.parquet`, its issues reports and its
-   validate summary up into `06_packaging/`, append its points to the
+   any other `error` row of its summary as for the base. Then move its
+   `{iso3}_admin{n}.parquet`, its issues reports and its validate summary
+   up into `06_packaging/`, append its points to the
    base's with
    `COPY (FROM '06_packaging/{iso3}_points.parquet' UNION ALL BY NAME FROM '06_packaging/supplemental/{iso3}_points.parquet') TO '06_packaging/{iso3}_points_all.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2')`,
    replace `{iso3}_points.parquet` with that file, and delete the
