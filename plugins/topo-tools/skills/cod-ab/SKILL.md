@@ -156,11 +156,14 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    | `03_edge_matching/` | the edge-matched file |
    | `04_codes/` | the coded file |
    | `05_names/` | the name-cleaned file plus `{iso3}_admin{n}_name_issues.parquet` from the final `name-detect` check (any row count, even zero) |
-   | `06_packaging/` | one parquet per output layer, plus `package` issues reports, validation summary and `{iso3}_metadata.csv` and `.parquet` |
+   | `06_packaging/` | one parquet per output layer, plus `package` issues reports, validation summary and, except in a folder for another adm0 code, `{iso3}_metadata.csv` and `.parquet` |
 
    The highest-numbered stage with its defining output present marks the
    last completed stage; resume at the next one. No stage folders yet
-   (only `00a_old/`/`00b_new/`): start at stage 1.
+   (only `00a_old/`/`00b_new/`): start at stage 1. When `06_packaging/` is
+   complete, go to [Candidates](#candidates), unless the newest candidate
+   in `03_outputs/{iso3}/{version}/` is newer than every file in
+   `06_packaging/`: then say it's already exported and stop.
 5. If starting at stage 1 (no stage folders exist yet, per step 4), inspect
    the source file(s) in `00b_new/` before proposing stage 1. For a
    multi-layer archive (GDB, GPKG), list layers first. For each candidate
@@ -380,12 +383,10 @@ and leave its `gap` rows unreviewed.
    then rerun.
 6. [Packaging](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/6-packaging/how-to.md)
 
-   Admin0 is always an output. Before packaging, ask which layout to
-   publish: edge-matched only, or the original geometry plus an
-   edge-matched supplement. For the second, drop the stage 2 file's own
-   admin columns, then run `schema-join` with the name-cleaned file as the
-   join layer. Package that file as `{iso3}_admin{n}` (polygons, points
-   and lines), and package the edge-matched file with the `_em` suffix.
+   Admin0 is always an output. Before the stage's first `package` call,
+   clear `06_packaging/`, then package the name-cleaned file in
+   `05_names/` as `{iso3}_admin{n}` (polygons, points and lines).
+   Rerunning one stopped call doesn't clear it.
 
    When `00a_old/{iso3}_adminlines.parquet` exists, pass it to every
    `package` call with `--reference-lines`, so the admin0 lines carry their
@@ -443,7 +444,9 @@ and leave its `gap` rows unreviewed.
 
 ## Candidates
 
-After stage 6, export each release candidate (`rc`) sent for review:
+After stage 6, ask whether the result is about to be shared for review.
+If not, stop: `06_packaging/` holds the result, and a rerun replaces it.
+If so, export it as a release candidate (`rc`):
 
 1. Set `{NN}` to the next candidate number after the highest in
    `03_outputs/{iso3}/{version}/`, starting at `01`. Never overwrite an
@@ -452,7 +455,7 @@ After stage 6, export each release candidate (`rc`) sent for review:
    `_issues.parquet` report) as one layer of
    `03_outputs/{iso3}/{version}/{iso3}_{version}_rc{NN}.gdb` with
    `uv run <skill-dir>/scripts/convert.py to-gdb {gdb} {parquet}...`, and
-   the metadata as a `metadata` table (`metadata={iso3}_metadata.parquet`).
+   the metadata, when present, as a `metadata` table (`metadata={iso3}_metadata.parquet`).
 3. Write `{iso3}_{version}_rc{NN}_review.gdb` alongside it with
    `convert.py to-gdb {gdb} {stage}={issues.parquet}... change={change.parquet}`:
    each stage's issues file as a layer named after its stage without the
