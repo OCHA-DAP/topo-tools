@@ -297,12 +297,15 @@ and leave its `gap` rows unreviewed.
    area inside the reference admin0 with DuckDB (`spatial` loaded,
    `SET geometry_always_xy = true`,
    `ST_Area(ST_Transform(ST_Intersection(unit, admin0), 'EPSG:6933'))`). A
-   unit with none inside is restored, and their count matches the
-   `restored` rows. One with under half inside is partly cut. Report the
-   restored and partly cut counts, the total area before and after, and
-   each cluster of restored units (number, unit count, centre, parent
-   names) with its PNG path, rendered by
-   `preview.py features {stage 2 file} 03_edge_matching/previews/{iso3}_restored.png --cluster --label {first name column} --units {stage 2 file} --reference {admin0} --where "ST_Area(ST_Intersection(geometry, (SELECT ST_Union_Agg(geometry) FROM read_parquet('{admin0}')))) = 0"`.
+   unit with none inside is still kept: restored with its own geometry (a
+   `restored` row), or, when its extension reached admin0, as a piece of
+   admin0 near its own land. One with under half inside is partly cut.
+   Check that the output has as many units as the stage 2 file, and report
+   the unit counts before and after, the restored and partly cut counts,
+   the total area before and after, and each cluster of units with none
+   inside (number, unit count, centre, parent names) with its PNG path,
+   rendered by
+   `preview.py features {stage 2 file} 03_edge_matching/previews/{iso3}_outside.png --cluster --label {first name column} --units {stage 2 file} --reference {admin0} --where "ST_Area(ST_Intersection(geometry, (SELECT ST_Union_Agg(geometry) FROM read_parquet('{admin0}')))) = 0"`.
 
    A remaining `clip-empty`, `unassigned` or `dropped_group` row is a unit
    still dropped, which is a defect: stop and report those units' count
