@@ -458,8 +458,9 @@ If so, export it as a release candidate (`rc`):
    `{MM}` being the previous candidate's number. Run
    `topo-tools change {old} {new} 02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog.parquet --link-by-code`,
    which also writes `{iso3}_rc{NN}_changelog_overlay.parquet` there.
-4. Write `{iso3}_{version}_rc{NN}_review.gdb` alongside it with
-   `convert.py to-gdb {gdb} {stage}={issues.parquet}... change={iso3}_rc{NN}_changelog_overlay.parquet changelog={iso3}_rc{NN}_changelog.parquet`:
+4. Write `03_outputs/{iso3}/{version}/{iso3}_{version}_rc{NN}_review.gdb` with
+   `convert.py to-gdb {gdb} {stage}={issues.parquet}... change=02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog_overlay.parquet changelog=02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog.parquet`,
+   leaving out `change` and `changelog` when step 3 was skipped:
    each stage's issues file as a layer named after its stage without the
    number prefix (`schema`, `topology`, ...), with `names` taking
    `{iso3}_admin{n}_name_fixes.parquet`, plus step 3's map layer as
