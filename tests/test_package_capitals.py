@@ -235,3 +235,36 @@ def test_package_summary_counts_capital_errors(polygons, bad_capitals, tmp_path)
         "stage, kind, severity, count",
     )
     assert ("capitals", "duplicate", "error", 2) in summary
+
+
+def test_package_summary_has_no_issues_row_for_clean_capitals(polygons, tmp_path):
+    capitals = tmp_path / "capitals.parquet"
+    _capitals(capitals, [(1, "North", "p1", "a1", None, 2, 3)])
+    package(
+        polygons,
+        str(tmp_path / "web" / "{x}.parquet"),
+        *_FIELDS,
+        capitals=capitals,
+        block=False,
+    )
+    summary = _read(
+        tmp_path / "web" / "admin2_validate_summary.csv", "stage, count, reason"
+    )
+    assert ("capitals", 0, "no issues") in summary
+
+
+def test_package_summary_ignores_a_stale_capitals_report(polygons, tmp_path):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "admin2_capitals_issues.parquet").write_bytes(b"stale")
+    with pytest.raises(duckdb.IOException):
+        package(
+            polygons,
+            str(web / "{x}.parquet"),
+            *_FIELDS,
+            capitals=tmp_path / "missing.parquet",
+            block=False,
+            overwrite=True,
+        )
+    summary = _read(web / "admin2_validate_summary.csv", "stage")
+    assert ("capitals",) not in summary

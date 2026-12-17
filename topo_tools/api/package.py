@@ -5,7 +5,7 @@ from pathlib import Path
 
 from duckdb import OutOfMemoryException
 
-from topo_tools.api._validate import add_reports
+from topo_tools.api._validate import counted_reports
 from topo_tools.api._validate import validate as run_validation
 from topo_tools.api.package_capitals import package_capitals
 from topo_tools.api.package_lines import package_lines
@@ -144,7 +144,12 @@ def package(  # noqa: PLR0913
             original_path=input_path,
             **common,
         )
-        try:
+        step_reports = {"points": points_issues, "capitals": capitals_issues}
+        given = {"points": reference_points, "capitals": capitals}
+        with counted_reports(
+            summary_path,
+            {k: v for k, v in step_reports.items() if given[k] is not None},
+        ) as finished:
             package_points(
                 source,
                 points,
@@ -159,6 +164,7 @@ def package(  # noqa: PLR0913
                 check_topology=clean,
                 **common,
             )
+            finished.add("points")
             package_lines(
                 source,
                 lines,
@@ -186,13 +192,6 @@ def package(  # noqa: PLR0913
                     check_topology=clean,
                     **common,
                 )
-        finally:
-            add_reports(
-                summary_path,
-                {
-                    "points": points_issues if reference_points is not None else None,
-                    "capitals": capitals_issues if capitals is not None else None,
-                },
-            )
+                finished.add("capitals")
         if clean and not debug:
             source.unlink()

@@ -1,5 +1,8 @@
 """Runs every single-layer detect tool on one layer and summarizes their reports."""
 
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from logging import getLogger
 from pathlib import Path
 
@@ -73,11 +76,27 @@ def validate(  # noqa: PLR0913
     return any(row[2] == "error" for row in rows)
 
 
-def add_reports(summary_path: Path, reports: dict[str, Path | None]) -> None:
-    """Add each existing report's kind counts to an already written summary."""
-    with duckdb.connect() as conn:
-        summary.load(conn, summary_path)
-        for stage, report in reports.items():
-            if report is not None and report.exists():
-                summary.add_report(conn, stage, report)
-        summary.write(conn, summary_path)
+@contextmanager
+def counted_reports(summary_path: Path, reports: dict[str, Path]) -> Iterator[set[str]]:
+    """Count each step's report into the summary; yields the finished-step set.
+
+    A finished step without a report gets a `no issues` row.
+    """
+    for report in reports.values():
+        report.unlink(missing_ok=True)
+    finished: set[str] = set()
+    try:
+        yield finished
+    finally:
+        failing = sys.exc_info()[0] is not None
+        try:
+            with duckdb.connect() as conn:
+                summary.load(conn, summary_path)
+                for stage, report in reports.items():
+                    if report.exists() or stage in finished:
+                        summary.add_report(conn, stage, report)
+                summary.write(conn, summary_path)
+        except Exception:
+            if not failing:
+                raise
+            logger.exception("could not add step reports to %s", summary_path)

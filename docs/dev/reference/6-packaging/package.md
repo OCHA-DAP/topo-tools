@@ -51,7 +51,9 @@ sidebar:
   or one `count = 0` row with reason `no issues` for a stage whose report
   is empty or not written. With `--reference-points` or `--capitals`, the
   summary MUST also count that step's report as stage `points` or
-  `capitals`, written once the step ends, even when it raises. Rows MUST
+  `capitals` once the packaging steps end, even when one raises: a report
+  left by an earlier run MUST NOT be counted, and a step that never wrote
+  its report MUST get a `no issues` row only if it finished. Rows MUST
   be ordered by stage (`schema`, `topo`, `code`, `name`, `points`,
   `capitals`), then severity, then kind.
 - `topo-detect` rows MUST take their severity from the kind: `gap` is
