@@ -73,31 +73,39 @@ def grid_pairs(  # noqa: PLR0913 (each param is a distinct required input)
         )
     """).fetchone()[0]
 
-    def cells(table: str, a: str) -> str:
+    def cells(table: str, k: str) -> str:
         return f"""(
-            SELECT {a}.*, cx, cy
+            SELECT k, x0, y0, x1, y1, cx, cy
             FROM (
-                SELECT *, xmin - {tol} AS x0, ymin - {tol} AS y0,
+                SELECT {k} AS k, xmin - {tol} AS x0, ymin - {tol} AS y0,
                        xmax + {tol} AS x1, ymax + {tol} AS y1
                 FROM "{table}"
-            ) {a},
+            ) a,
             LATERAL (SELECT UNNEST(range(
-                floor({a}.x0 / {cell})::BIGINT, floor({a}.x1 / {cell})::BIGINT + 1
+                floor(a.x0 / {cell})::BIGINT, floor(a.x1 / {cell})::BIGINT + 1
             )) AS cx),
             LATERAL (SELECT UNNEST(range(
-                floor({a}.y0 / {cell})::BIGINT, floor({a}.y1 / {cell})::BIGINT + 1
+                floor(a.y0 / {cell})::BIGINT, floor(a.y1 / {cell})::BIGINT + 1
             )) AS cy)
         )"""
 
-    conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{out}" AS
-        SELECT l.{key} AS pid, r.{right_key or key} AS near_pid
-        FROM {cells(left, "l")} l JOIN {cells(right, "r")} r USING (cx, cy)
+    # Cells carry keys and bboxes only: a continent spans millions of cells.
+    rk = right_key or key
+    pairs = f"""--sql
+        SELECT l.k AS pid, r.k AS near_pid
+        FROM {cells(left, key)} l JOIN {cells(right, rk)} r USING (cx, cy)
         WHERE r.x0 <= l.x1 AND r.x1 >= l.x0 AND r.y0 <= l.y1 AND r.y1 >= l.y0
           AND cx = floor(greatest(l.x0, r.x0) / {cell})::BIGINT
           AND cy = floor(greatest(l.y0, r.y0) / {cell})::BIGINT
-          AND ({on})
-    """)
+    """
+    if on.strip().upper() != "TRUE":
+        pairs = f"""--sql
+            SELECT c.pid, c.near_pid FROM ({pairs}) c
+            JOIN "{left}" l ON l.{key} = c.pid
+            JOIN "{right}" r ON r.{rk} = c.near_pid
+            WHERE ({on})
+        """
+    conn.execute(f'CREATE OR REPLACE TABLE "{out}" AS {pairs}')
 
 
 def _near_part_pairs(  # noqa: PLR0913 (each param is a distinct required input)
