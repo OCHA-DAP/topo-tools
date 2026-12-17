@@ -373,10 +373,11 @@ and leave its `gap` rows unreviewed.
    templates. It writes admin0 names and the GAUL L0 code into the base and
    every supplemental layer: the official UN M49 names for the six UN
    languages, names for any other language, or an area not in M49, from
-   `metadata.json`'s `adm0_names` (`{"sq": "..."}`), and the code as
-   `adm0_code1`, from `00a_old/`'s admin0 `adm0_srcid` or `metadata.json`'s
-   `adm0_srcid`. On a missing name or code, ask the user for it, add it to
-   `metadata.json`, then rerun.
+   `metadata.json`'s `adm0_names` (`{"sq": "..."}`), and the code as the
+   admin0 code column's first sibling (`adm0_code1`), from `metadata.json`'s
+   `adm0_srcid` when set, else `00a_old/`'s admin0 `adm0_srcid`. On a
+   missing name or code, ask the user for it, add it to `metadata.json`,
+   then rerun.
 6. [Packaging](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/6-packaging/how-to.md)
 
    Admin0 is always an output. Before packaging, ask which layout to
