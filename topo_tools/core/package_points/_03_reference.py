@@ -116,6 +116,46 @@ def _level_column(
     return best[0]
 
 
+def _link_by_structure(  # noqa: PLR0913, PLR0917
+    conn: DuckDBPyConnection,
+    gen: str,
+    assigned: str,
+    ref: str,
+    depth_column: str,
+    units: str,
+) -> None:
+    """Link a lone unmatched row to its level's lone unit, a shared code by cover."""
+    # Exact copies count once, as the capitals step keeps one of them.
+    supplied = [c for c, _ in _columns(conn, ref) if c not in {"fid", "geom"}]
+    keys = ", ".join([*(f'r."{c}"' for c in supplied), "ST_AsWKB(r.geom)"])
+    conn.execute(f"""--sql
+        UPDATE "{assigned}" a SET gfids = [u.fid], gfid = u.fid
+        FROM (
+            SELECT "{depth_column}" AS level, any_value(fid) AS fid FROM "{gen}"
+            GROUP BY 1 HAVING count(*) = 1
+        ) u
+        WHERE a.level = u.level AND a.gfids IS NULL
+          AND a.level IN (
+              SELECT s.level FROM "{assigned}" s JOIN "{ref}" r ON r.fid = s.rid
+              GROUP BY 1 HAVING count(DISTINCT ({keys})) = 1
+          )
+    """)
+    conn.execute(f"""--sql
+        UPDATE "{assigned}" a SET gfids = [c.fid], gfid = c.fid
+        FROM (
+            SELECT s.rid, s.level, any_value(u.fid) AS fid
+            FROM "{assigned}" s
+            JOIN "{ref}" r ON r.fid = s.rid
+            JOIN "{units}" u
+              ON u.level = s.level AND list_contains(s.gfids, u.fid)
+             AND ST_Covers(u.geom, r.geom)
+            WHERE len(s.gfids) > 1
+            GROUP BY ALL HAVING count(*) = 1
+        ) c
+        WHERE a.rid = c.rid AND a.level = c.level
+    """)
+
+
 def link(
     conn: DuckDBPyConnection, name: str, reference: Path | str, depth_column: str
 ) -> Link:
@@ -188,6 +228,7 @@ def link(
         LEFT JOIN hits h ON h.rid = r.fid AND h.level = r."{level_col}"
         WHERE r."{level_col}" IN ({levels_sql})
     """)
+    _link_by_structure(conn, gen, assigned, ref, depth_column, f"{name}_02_units")
     conn.execute(f'DROP TABLE IF EXISTS "{vals}"')
     conn.execute(f'DROP TABLE IF EXISTS "{matches}"')
     return Link(

@@ -66,7 +66,12 @@ list.
    come from another version gives `unknown-code` rows rather than an
    error.
    Matching by value keeps HDX's `admin_level`, Ukraine's `level` and any
-   other naming working without a flag. A supplied point on its unit's
+   other naming working without a flag. Two links follow from structure
+   once values run out. Admin0 is the usual level with one unit, and its
+   `adm0_srcid` holds the GAUL code while a producer's point carries its
+   own country code (`UA`), so a lone unmatched point there takes the lone
+   unit. A code shared by two units (a source code split across parents,
+   Sevastopol in Ukraine) takes the one unit covering the point. A supplied point on its unit's
    centroid, or on the generated point, is treated as tool-placed and left
    out, since about half the points in a surveyed release were exact
    centroids. `{name}_03` is `{name}_02` with each usable supplied

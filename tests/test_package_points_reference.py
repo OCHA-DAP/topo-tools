@@ -128,3 +128,77 @@ def test_numbered_id_column_is_not_the_level(polygons, reference, tmp_path):
             f"SELECT pcode FROM '{out}' WHERE placement = 'supplied'"
         ).fetchall()
     assert supplied == [("A1",)]
+
+
+def _polygons(path, units):
+    values = ", ".join(
+        f"('{p}', '{p}', '{p_old}', '{a}', '{a}', '{a_old}', ST_GeomFromText('{w}'))"
+        for p, p_old, a, a_old, w in units
+    )
+    with _con() as conn:
+        conn.execute(
+            f"COPY (SELECT * FROM (VALUES {values}) AS t(adm1_name, adm1_pcode, "
+            f"adm1_pcode1, adm2_name, adm2_pcode, adm2_pcode1, geom)) TO '{path}'"
+        )
+
+
+def _placements(polygons, reference, tmp_path):
+    out = tmp_path / "out.parquet"
+    package_points(polygons, out, *_FIELDS, reference_points=reference)
+    with _con() as conn:
+        return conn.execute(
+            f"SELECT level, pcode, placement FROM '{out}' ORDER BY level, pcode"
+        ).fetchall()
+
+
+def test_lone_unit_takes_lone_unmatched_point(tmp_path):
+    polygons = tmp_path / "admin2.parquet"
+    _polygons(polygons, [("P1", "p1", *unit[2:]) for unit in _UNITS])
+    reference = tmp_path / "points.parquet"
+    _reference(
+        reference,
+        [(1, "XX", None, 3, 14), (2, "p1", "a1", 2, 3), (2, "p1", "b1", 3, 12)],
+    )
+    assert _placements(polygons, reference, tmp_path) == [
+        (1, "P1", "supplied"),
+        (2, "A1", "supplied"),
+        (2, "A2", "generated"),
+        (2, "B1", "supplied"),
+    ]
+
+
+def test_shared_code_links_to_the_unit_covering_the_point(tmp_path):
+    polygons = tmp_path / "admin2.parquet"
+    units = [(*u[:3], "ax" if u[2] in {"A1", "A2"} else u[3], u[4]) for u in _UNITS]
+    _polygons(polygons, units)
+    reference = tmp_path / "points.parquet"
+    _reference(reference, [(2, "p1", "ax", 12, 3), (2, "p2", "b1", 2, 15)])
+    assert _placements(polygons, reference, tmp_path) == [
+        (1, "P1", "generated"),
+        (1, "P2", "generated"),
+        (2, "A1", "generated"),
+        (2, "A2", "supplied"),
+        (2, "B1", "supplied"),
+    ]
+
+
+def test_exact_copy_still_counts_as_a_lone_point(tmp_path):
+    polygons = tmp_path / "admin2.parquet"
+    _polygons(polygons, [("P1", "p1", *unit[2:]) for unit in _UNITS])
+    reference = tmp_path / "points.parquet"
+    _reference(
+        reference,
+        [
+            (1, "XX", None, 3, 14),
+            (1, "XX", None, 3, 14),
+            (2, "p1", "a1", 2, 3),
+            (2, "p1", "b1", 3, 12),
+        ],
+    )
+    out = tmp_path / "out.parquet"
+    package_points(polygons, out, *_FIELDS, reference_points=reference, block=False)
+    with _con() as conn:
+        issues = conn.execute(
+            f"SELECT kind, level FROM '{tmp_path / 'out_issues.parquet'}'"
+        ).fetchall()
+    assert issues == [("duplicate", 1), ("duplicate", 1)]

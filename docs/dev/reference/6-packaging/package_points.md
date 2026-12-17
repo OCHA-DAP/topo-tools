@@ -63,6 +63,11 @@ sidebar:
   column matched, the one agreeing on the most rows when several do,
   raising `ValueError` on a tie or when none does. Supplied column names
   MUST NOT be used.
+- A supplied point no code links MUST be linked to its level's unit when
+  that level has exactly one unit and exactly one supplied point. A point
+  whose code is on several units MUST be linked to the one of them that
+  `ST_Covers` it, when exactly one does. Both links MUST pass the checks
+  below like any other.
 - A supplied point at a level the call doesn't package MUST be skipped,
   with a logged count.
 - A supplied point within `CENTROID_TOLERANCE` degrees of its unit's
