@@ -7,17 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.30.2] - 2026-12-18
-
-### Fixed
-
-- `edge-extend`, `edge-match`, `topo-clean` and the other tools that check
-  coverage run on world-scale layers without exhausting memory: the
-  near-pair search carries only keys and bounding boxes into its grid
-  cells. On the FieldMaps world admin0 layer, 0.30.1 and earlier reached
-  DuckDB's spill limit while checking the input, since a continent-sized
-  part spans millions of cells.
-
 ## [0.30.1] - 2026-12-17
 
 ### Fixed
@@ -1395,8 +1384,7 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.2...HEAD
-[0.30.2]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.1...v0.30.2
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.1...HEAD
 [0.30.1]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.3...v0.30.0
 [0.29.3]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.2...v0.29.3
