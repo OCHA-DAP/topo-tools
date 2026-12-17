@@ -33,6 +33,12 @@ sidebar:
   report and before writing capitals.
 - A capital within `CENTROID_TOLERANCE` degrees of its unit's
   `ST_Centroid` MUST be reported as `auto-placed` (warn) and kept.
+- Per level, each supplied text column that equals one of the unit's
+  name columns on at least 90% of the capitals linked to a unit at that
+  level, each column paired once, the closest agreement first, MUST be
+  compared with it. A capital whose non-blank value differs from its
+  unit's MUST be reported as `name-mismatch` (warn), with `supplied_name`
+  and `unit_name`, and kept as supplied.
 
 ## Outputs
 

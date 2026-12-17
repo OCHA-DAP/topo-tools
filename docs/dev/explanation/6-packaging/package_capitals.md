@@ -39,7 +39,13 @@ package_capitals("admin3.parquet", "ukr_admincapitals.parquet")
    Exact duplicate rows are dropped first, then each remaining capital
    gets its issue kind. Each matched code column has its old codes
    replaced with the new codes at that column's level, and `loc_pcode`
-   gets the code of the unit the capital represents.
+   gets the code of the unit the capital represents. Names are compared,
+   not rewritten: a capitals layer's name columns carry no shared key with
+   the packaged ones (`adm3_pcode` against `adm3_code`), so each level
+   pairs columns by agreement instead. Every pair agreeing on at least
+   90% of the linked capitals is checked, since a level often has several
+   name columns (`adm2_name`, `adm2_name1`) and the best-agreeing pair
+   alone would skip a typo in the other.
 3. **`_04_outputs`**: `package-points`' export stage.
 
 ## Why `loc_pcode`
