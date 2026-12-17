@@ -125,6 +125,9 @@ def _link_by_structure(  # noqa: PLR0913, PLR0917
     units: str,
 ) -> None:
     """Link a lone unmatched row to its level's lone unit, a shared code by cover."""
+    # Exact copies count once, as the capitals step keeps one of them.
+    supplied = [c for c, _ in _columns(conn, ref) if c not in {"fid", "geom"}]
+    keys = ", ".join([*(f'r."{c}"' for c in supplied), "ST_AsWKB(r.geom)"])
     conn.execute(f"""--sql
         UPDATE "{assigned}" a SET gfids = [u.fid], gfid = u.fid
         FROM (
@@ -133,7 +136,8 @@ def _link_by_structure(  # noqa: PLR0913, PLR0917
         ) u
         WHERE a.level = u.level AND a.gfids IS NULL
           AND a.level IN (
-              SELECT level FROM "{assigned}" GROUP BY 1 HAVING count(*) = 1
+              SELECT s.level FROM "{assigned}" s JOIN "{ref}" r ON r.fid = s.rid
+              GROUP BY 1 HAVING count(DISTINCT ({keys})) = 1
           )
     """)
     conn.execute(f"""--sql

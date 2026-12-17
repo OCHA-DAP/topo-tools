@@ -180,3 +180,25 @@ def test_shared_code_links_to_the_unit_covering_the_point(tmp_path):
         (2, "A2", "supplied"),
         (2, "B1", "supplied"),
     ]
+
+
+def test_exact_copy_still_counts_as_a_lone_point(tmp_path):
+    polygons = tmp_path / "admin2.parquet"
+    _polygons(polygons, [("P1", "p1", *unit[2:]) for unit in _UNITS])
+    reference = tmp_path / "points.parquet"
+    _reference(
+        reference,
+        [
+            (1, "XX", None, 3, 14),
+            (1, "XX", None, 3, 14),
+            (2, "p1", "a1", 2, 3),
+            (2, "p1", "b1", 3, 12),
+        ],
+    )
+    out = tmp_path / "out.parquet"
+    package_points(polygons, out, *_FIELDS, reference_points=reference, block=False)
+    with _con() as conn:
+        issues = conn.execute(
+            f"SELECT kind, level FROM '{tmp_path / 'out_issues.parquet'}'"
+        ).fetchall()
+    assert issues == [("duplicate", 1), ("duplicate", 1)]
