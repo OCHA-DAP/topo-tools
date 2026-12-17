@@ -17,7 +17,8 @@ It first coverage-cleans the layer if it has gaps or overlaps, then runs
 writing each report plus a summary into `release/`. Any error stops the run
 before packaging, with exit status 1. Open
 `release/admin3_names_edited_validate_summary.csv` for one row per stage and
-kind found; each row names the report with the details. Fix the errors and
+kind found, including the reference points and capitals reports when
+given; each row names the report with the details. Fix the errors and
 rerun, or pass `--no-block` to package anyway.
 
 Earlier steps work with generic column names. `--output-column` renames

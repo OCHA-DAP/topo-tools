@@ -49,8 +49,11 @@ sidebar:
   a BOM) in the same folder, with columns `stage`, `kind`, `severity`,
   `count`, `report`, `reason`: one row per stage, kind and severity found,
   or one `count = 0` row with reason `no issues` for a stage whose report
-  is empty or not written. Rows MUST be ordered by stage, then severity,
-  then kind.
+  is empty or not written. With `--reference-points` or `--capitals`, the
+  summary MUST also count that step's report as stage `points` or
+  `capitals`, written once the step ends, even when it raises. Rows MUST
+  be ordered by stage (`schema`, `topo`, `code`, `name`, `points`,
+  `capitals`), then severity, then kind.
 - `topo-detect` rows MUST take their severity from the kind: `gap` is
   `warn`, `overlap` and `micro-polygon` are `error`.
 - `package` MUST log the summary table.
