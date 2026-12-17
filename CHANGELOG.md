@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-17
+
+### Fixed
+
+- `package-capitals` rewrites a supplied code shared by several units at
+  its level to the one whose polygon covers the capital, the same
+  containment link reference points use. In 0.30.0 such a code was kept
+  as supplied: on Ukraine, the Sevastopol capital kept the government
+  code `UA8500000` as `adm3_pcode`.
+
 ## [0.30.0] - 2026-12-17
 
 ### Added
@@ -1374,7 +1384,8 @@ Initial release: four tools, CLI + Python API for each.
   unit as unchanged/renamed/modified/relocated/split/merge/complex/created/
   removed, via spatial overlap and optional code/name identity linking.
 
-[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.1...HEAD
+[0.30.1]: https://github.com/OCHA-DAP/topo-tools/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.3...v0.30.0
 [0.29.3]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/OCHA-DAP/topo-tools/compare/v0.29.1...v0.29.2
