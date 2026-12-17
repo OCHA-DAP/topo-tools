@@ -1,5 +1,6 @@
 """Re-keys supplied capitals to the new codes of the units they represent."""
 
+import re
 from logging import getLogger
 from pathlib import Path
 
@@ -163,6 +164,71 @@ def _set_location_code(
     return renamed
 
 
+def _name_mismatches(  # noqa: PLR0913, PLR0917
+    conn: DuckDBPyConnection,
+    out: str,
+    gen: str,
+    ln: Link,
+    depth_column: str,
+    parents: dict[int, str],
+    table: str,
+) -> None:
+    """Write each capital whose admin name differs from its unit's to `table`."""
+    codes = dict(conn.execute(f'SELECT * FROM "{ln.per_level}"').fetchall())
+    codes.update(parents)
+    family = re.compile(rf"{re.escape(ln.code)}\d*")
+    own = [
+        c
+        for c, t, *_ in conn.execute(f'DESCRIBE "{out}"').fetchall()
+        if t == "VARCHAR"
+        and c not in codes.values()
+        and c not in {CODE_COLUMN, f"{CODE_COLUMN}1"}
+    ]
+    unit = [
+        c
+        for c, t, *_ in conn.execute(f'DESCRIBE "{gen}"').fetchall()
+        if t == "VARCHAR" and not family.fullmatch(c) and c != depth_column
+    ]
+    conn.execute(f"""--sql
+        CREATE OR REPLACE TABLE "{table}" (
+            rid BIGINT, level INTEGER, code VARCHAR,
+            supplied_name VARCHAR, unit_name VARCHAR
+        )
+    """)
+    taken: set[str] = set()
+    for level, col in sorted(codes.items()):
+        joined = f"""--sql
+            FROM "{out}" o
+            JOIN "{gen}" g ON g."{depth_column}" = {level}
+             AND g."{ln.code}" = o."{col}"::VARCHAR
+        """
+        pairs = [(a, b) for a in own if a not in taken for b in unit]
+        if not pairs:
+            continue
+        counts = conn.execute(
+            "SELECT count(*), "
+            + ", ".join(
+                f'count(*) FILTER (WHERE trim(o."{a}") = trim(g."{b}") '
+                f"AND trim(o.\"{a}\") != '')"
+                for a, b in pairs
+            )
+            + joined
+        ).fetchall()[0]
+        total, used = counts[0], set()
+        for n, (a, b) in sorted(zip(counts[1:], pairs, strict=True), reverse=True):
+            if n * 2 < total or a in taken or b in used:
+                continue
+            taken.add(a)
+            used.add(b)
+            conn.execute(f"""--sql
+                INSERT INTO "{table}"
+                SELECT o.fid, {level}, g."{ln.code}", o."{a}", g."{b}"
+                {joined}
+                WHERE trim(o."{a}") != '' AND trim(g."{b}") != ''
+                  AND trim(o."{a}") != trim(g."{b}")
+            """)
+
+
 def main(
     conn: DuckDBPyConnection, name: str, capitals: Path | str, depth_column: str
 ) -> int:
@@ -215,6 +281,8 @@ def main(
     _rewrite_codes(conn, out, gen, ln, depth_column)
     _rewrite_parent_codes(conn, out, gen, units, ln, depth_column, parents)
     renamed = _set_location_code(conn, out, gen, ln, depth_column)
+    names = f"{name}_03_names"
+    _name_mismatches(conn, out, gen, ln, depth_column, parents, names)
     order = [c for c in _columns(conn, out) if c != "geom"]
     if renamed:
         # A supplied loc_pcode keeps its place as loc_pcode1, the new code before it.
@@ -231,12 +299,18 @@ def main(
         SELECT c.geom, c.kind,
                CASE WHEN c.kind IN ({errors_sql}) THEN 'error' ELSE 'warn' END
                    AS severity,
-               c.level, c.source_code, g."{ln.code}"
+               c.level, c.source_code, g."{ln.code}",
+               NULL::VARCHAR AS supplied_name, NULL::VARCHAR AS unit_name
         FROM "{chk}" c
         LEFT JOIN "{gen}" g ON g."{depth_column}" = c.level AND g.fid = c.gfid
         WHERE c.kind IS NOT NULL
-        ORDER BY severity, c.level, c.kind, c.source_code
+        UNION ALL
+        SELECT c.geom, 'name-mismatch', 'warn', n.level, c.source_code, n.code,
+               n.supplied_name, n.unit_name
+        FROM "{names}" n JOIN "{chk}" c ON c.rid = n.rid
+        ORDER BY severity, level, kind, source_code
     """)
+    conn.execute(f'DROP TABLE "{names}"')
     drop(conn, name)
     kinds = conn.execute(f"""--sql
         SELECT kind, count(*) FROM "{name}_03_issues" GROUP BY 1 ORDER BY 1

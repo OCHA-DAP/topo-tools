@@ -186,3 +186,24 @@ def test_blank_column_never_nests(polygons, tmp_path, caplog):
     package_capitals(polygons, caps, out, *_FIELDS)
     assert _read(out, "adm1_pcode, loc_pcode") == [("", "A1")]
     assert "no single level-1 code column nests the level-2 codes ([])" in caplog.text
+
+
+def test_admin_name_differing_from_its_unit_is_warned(polygons, tmp_path):
+    capitals = tmp_path / "capitals.parquet"
+    rows = [("North", "P1", "p1", 2, 3), ("South", "Q2", "p2", 3, 14)]
+    values = ", ".join(
+        f"(1, '{t}', '{n}', '{c}', ST_Point({x}, {y}))" for t, n, c, x, y in rows
+    )
+    with _con() as conn:
+        conn.execute(
+            f"COPY (SELECT * FROM (VALUES {values}) AS t(adm_p_lvl, name, "
+            f"adm1_name, adm1_pcode, geom)) TO '{capitals}'"
+        )
+    out = tmp_path / "out.parquet"
+    package_capitals(polygons, capitals, out, *_FIELDS)
+    assert _read(out, "name, adm1_name") == [("North", "P1"), ("South", "Q2")]
+    issues = _read(
+        tmp_path / "out_issues.parquet",
+        "kind, severity, level, pcode, supplied_name, unit_name",
+    )
+    assert issues == [("name-mismatch", "warn", 1, "P2", "Q2", "P2")]
