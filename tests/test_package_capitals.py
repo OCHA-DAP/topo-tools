@@ -156,6 +156,13 @@ def test_package_writes_capitals(polygons, clean_capitals, tmp_path):
         ("P2",),
     ]
     assert (tmp_path / "web" / "admin2_capitals_issues.parquet").exists()
+    summary = _read(
+        tmp_path / "web" / "admin2_validate_summary.csv",
+        "stage, kind, severity, count",
+    )
+    assert ("capitals", "auto-placed", "warn", 1) in summary
+    assert ("capitals", "duplicate-row", "warn", 1) in summary
+    assert not any(row[0] == "points" for row in summary)
 
 
 @pytest.mark.parametrize(
@@ -213,3 +220,18 @@ def test_admin_name_differing_from_its_unit_is_warned(tmp_path):
         "kind, severity, level, pcode, supplied_name, unit_name",
     )
     assert issues == [("name-mismatch", "warn", 1, "P1", "Q1", "P1")]
+
+
+def test_package_summary_counts_capital_errors(polygons, bad_capitals, tmp_path):
+    package(
+        polygons,
+        str(tmp_path / "web" / "{x}.parquet"),
+        *_FIELDS,
+        capitals=bad_capitals,
+        block=False,
+    )
+    summary = _read(
+        tmp_path / "web" / "admin2_validate_summary.csv",
+        "stage, kind, severity, count",
+    )
+    assert ("capitals", "duplicate", "error", 2) in summary

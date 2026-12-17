@@ -6,7 +6,11 @@ from duckdb import DuckDBPyConnection
 
 from topo_tools.core.code import TABLE_COPY_OPTS
 from topo_tools.core.io import add_csv_bom
-from topo_tools.core.validate._constants import STAGES, TOPO_SEVERITY
+from topo_tools.core.validate._constants import (
+    PACKAGE_STAGES,
+    STAGES,
+    TOPO_SEVERITY,
+)
 
 COLUMNS = (
     "stage VARCHAR, kind VARCHAR, severity VARCHAR, count INTEGER, "
@@ -54,6 +58,18 @@ def add_report(conn: DuckDBPyConnection, stage: str, report: Path) -> None:
     """)
 
 
+def load(conn: DuckDBPyConnection, source: Path) -> None:
+    """Create the `summary` table holding the rows of a written summary."""
+    create(conn)
+    path = _literal(str(source))
+    reader = (
+        f"read_csv({path}, header = true, all_varchar = true)"
+        if source.suffix == ".csv"
+        else f"read_parquet({path})"
+    )
+    conn.execute(f"INSERT INTO summary SELECT * FROM {reader}")
+
+
 def add_outcome(
     conn: DuckDBPyConnection, stage: str, kind: str, severity: str, reason: str
 ) -> None:
@@ -74,7 +90,7 @@ def has_kind(conn: DuckDBPyConnection, stage: str, kinds: tuple[str, ...]) -> bo
 
 def write(conn: DuckDBPyConnection, dest: Path) -> list[tuple]:
     """Write the summary to dest and return its rows, errors first."""
-    stages = ", ".join(f"'{s}'" for s in STAGES)
+    stages = ", ".join(f"'{s}'" for s in (*STAGES, *PACKAGE_STAGES))
     order = f"ORDER BY list_position([{stages}], stage), severity, kind"
     dest.parent.mkdir(exist_ok=True, parents=True)
     conn.execute(

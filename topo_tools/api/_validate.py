@@ -71,3 +71,13 @@ def validate(  # noqa: PLR0913
         )
     logger.info("summary: %s", summary_path)
     return any(row[2] == "error" for row in rows)
+
+
+def add_reports(summary_path: Path, reports: dict[str, Path | None]) -> None:
+    """Add each existing report's kind counts to an already written summary."""
+    with duckdb.connect() as conn:
+        summary.load(conn, summary_path)
+        for stage, report in reports.items():
+            if report is not None and report.exists():
+                summary.add_report(conn, stage, report)
+        summary.write(conn, summary_path)

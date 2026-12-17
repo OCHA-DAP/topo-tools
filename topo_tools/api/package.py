@@ -5,6 +5,7 @@ from pathlib import Path
 
 from duckdb import OutOfMemoryException
 
+from topo_tools.api._validate import add_reports
 from topo_tools.api._validate import validate as run_validation
 from topo_tools.api.package_capitals import package_capitals
 from topo_tools.api.package_lines import package_lines
@@ -143,46 +144,55 @@ def package(  # noqa: PLR0913
             original_path=input_path,
             **common,
         )
-        package_points(
-            source,
-            points,
-            name_field,
-            code_field,
-            depth_column=depth_column,
-            reference_points=reference_points,
-            issues_path=points_issues,
-            block=block,
-            min_level=min_level,
-            overwrite=overwrite,
-            check_topology=clean,
-            **common,
-        )
-        package_lines(
-            source,
-            lines,
-            name_field,
-            code_field,
-            depth_column=depth_column,
-            reference_lines=reference_lines,
-            min_level=min_level,
-            overwrite=overwrite,
-            check_topology=clean,
-            **common,
-        )
-        if capitals is not None:
-            package_capitals(
+        try:
+            package_points(
                 source,
-                capitals,
-                capitals_path,
+                points,
                 name_field,
                 code_field,
                 depth_column=depth_column,
-                issues_path=capitals_issues,
+                reference_points=reference_points,
+                issues_path=points_issues,
                 block=block,
                 min_level=min_level,
                 overwrite=overwrite,
                 check_topology=clean,
                 **common,
+            )
+            package_lines(
+                source,
+                lines,
+                name_field,
+                code_field,
+                depth_column=depth_column,
+                reference_lines=reference_lines,
+                min_level=min_level,
+                overwrite=overwrite,
+                check_topology=clean,
+                **common,
+            )
+            if capitals is not None:
+                package_capitals(
+                    source,
+                    capitals,
+                    capitals_path,
+                    name_field,
+                    code_field,
+                    depth_column=depth_column,
+                    issues_path=capitals_issues,
+                    block=block,
+                    min_level=min_level,
+                    overwrite=overwrite,
+                    check_topology=clean,
+                    **common,
+                )
+        finally:
+            add_reports(
+                summary_path,
+                {
+                    "points": points_issues if reference_points is not None else None,
+                    "capitals": capitals_issues if capitals is not None else None,
+                },
             )
         if clean and not debug:
             source.unlink()
