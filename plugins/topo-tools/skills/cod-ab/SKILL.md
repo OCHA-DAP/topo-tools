@@ -473,7 +473,8 @@ If so, export it as a release candidate (`rc`):
    number prefix (`schema`, `topology`, ...), with `schema` taking the
    `schema-detect` report, `schema_join` the `schema-join` one and `names`
    taking `{iso3}_admin{n}_name_fixes.parquet`, a file for any level but
-   the base's finest with `_admin{n}` appended (`schema_join_admin2`,
+   that stage's base file's (admin{N} from stage 3 on in a folder for
+   another adm0 code) with `_admin{n}` appended (`schema_join_admin2`,
    `topology_admin4`), plus step 3's map layer as
    `change` and its table as `changelog`, and each `package` report in
    `06_packaging/` (`{stem}_schema_issues.parquet` and so on) as
