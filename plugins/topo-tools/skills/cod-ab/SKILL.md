@@ -151,7 +151,7 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
 
    | Stage | Defining output |
    | --- | --- |
-   | `01_schema/` | `{iso3}_admin{n}.parquet` for every supplied level below admin0, plus `{iso3}_admin{n}_issues.parquet` only where `schema-join` wrote issues; no other parquet |
+   | `01_schema/` | `{iso3}_admin{n}.parquet` for every supplied level below admin0, plus `{iso3}_admin{n}_issues.parquet` only where `schema-join` wrote issues and `{iso3}_admin{n}_schema_issues.parquet` from `schema-detect` on the base's finest level and each supplemental layer; no other parquet |
    | `02_topology/` | the topo-cleaned file (the finer-level edge-match is conditional, skip if not applicable) |
    | `03_edge_matching/` | the edge-matched file |
    | `04_codes/` | the coded file |
@@ -468,14 +468,18 @@ If so, export it as a release candidate (`rc`):
    `convert.py to-gdb {gdb} {stage}={issues.parquet}... change={changelog stem}_overlay.parquet changelog={changelog}`,
    leaving out `change` and `changelog` when there's no `{changelog}`:
    each stage's issues file as a layer named after its stage without the
-   number prefix (`schema`, `topology`, ...), with `names` taking
-   `{iso3}_admin{n}_name_fixes.parquet`, plus step 3's map layer as
+   number prefix (`schema`, `topology`, ...), with `schema` taking the
+   `schema-detect` report, `schema_join` the `schema-join` one and `names`
+   taking `{iso3}_admin{n}_name_fixes.parquet`, a file for any level but
+   the base's finest with `_admin{n}` appended (`schema_join_admin2`,
+   `topology_admin4`), plus step 3's map layer as
    `change` and its table as `changelog`, and each `package` report in
    `06_packaging/` (`{stem}_schema_issues.parquet` and so on) as
    `validate_schema`, `validate_topo`, `validate_code` and
    `validate_name`, plus `validate_points` for
    `{stem}_points_issues.parquet` and `validate_capitals` for
-   `{stem}_capitals_issues.parquet`, a supplemental layer's with
+   `{stem}_capitals_issues.parquet` and `validate_polygons_admin{n}` for
+   `{iso3}_admin{n}_issues.parquet`, a supplemental layer's with
    `_admin{n}` appended (`validate_topo_admin4`).
 
 For a file returned by the reviewer (step 3 of Setup), ask which stage it
