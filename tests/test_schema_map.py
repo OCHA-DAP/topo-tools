@@ -887,3 +887,8 @@ def test_attribute_target_collision_ignores_case(tmp_path):
     assert crosswalk["ADM2_EN"]["target_column"] == "adm2_name"
     assert crosswalk["ADM2_NAME"]["target_column"] == ""
     assert crosswalk["ADM2_NAME"]["note"].endswith("target adm2_NAME taken")
+
+
+def test_suffix_matched_attribute_keeps_shared_suffix(tmp_path):
+    crosswalk = _typed_crosswalk(tmp_path, "old_adm2_pcode")
+    assert crosswalk["old_adm2_pcode"]["target_column"] == "adm2_old_adm_pcode"

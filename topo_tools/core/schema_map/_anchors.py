@@ -93,6 +93,13 @@ def _is_functionally_dependent(
     return variants is None or variants <= 1
 
 
+def _attribute_kind(column: str, prefix: str, anchor: str, suffix: str) -> str:
+    """Column without its level anchor, keeping a suffix the levels share."""
+    if column.startswith(prefix + anchor):
+        return column[len(prefix) + len(anchor) :]
+    return column[: len(column) - len(anchor) - len(suffix)] + suffix
+
+
 def level_attribute_columns(
     conn: DuckDBPyConnection,
     table: str,
@@ -110,6 +117,6 @@ def level_attribute_columns(
             if is_level_identity_column(
                 column, prefix, anchor, suffix
             ) and _is_functionally_dependent(conn, table, codes[level], column):
-                found[column] = (level, _strip_anchor(column, prefix, anchor, suffix))
+                found[column] = (level, _attribute_kind(column, prefix, anchor, suffix))
                 break
     return found
