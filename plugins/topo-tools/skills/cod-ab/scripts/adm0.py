@@ -4,7 +4,7 @@
 #     "duckdb",
 # ]
 # ///
-"""Write the admin0 name columns into the stage 5 name-checked files, in place.
+"""Write the admin0 names and GAUL code into the stage 5 name-checked files, in place.
 
 Run from the workspace root after the final name-detect:
 
@@ -13,6 +13,8 @@ Run from the workspace root after the final name-detect:
 
 Names come from data/m49.csv for the six UN languages, and from
 metadata.json's `adm0_names` for any other language or an area not in M49.
+The GAUL L0 code, written as the admin0 code's first sibling, comes from the
+previous release's admin0 `adm0_srcid`, or metadata.json's `adm0_srcid`.
 """
 
 import argparse
@@ -88,16 +90,39 @@ def adm0_names(
     return names
 
 
+def gaul_code(working: Path, iso3: str, record: dict) -> str:
+    """Return metadata.json's `adm0_srcid`, else the previous release's one value."""
+    if str(record.get("adm0_srcid", "")).strip():
+        return str(record["adm0_srcid"]).strip()
+    old = working / "00a_old" / f"{iso3}_admin0.parquet"
+    found = []
+    if old.exists():
+        found = [
+            r[0]
+            for r in duckdb.sql(
+                f"SELECT DISTINCT trim(adm0_srcid::VARCHAR) FROM '{old}' "
+                "WHERE nullif(trim(adm0_srcid::VARCHAR), '') IS NOT NULL"
+            ).fetchall()
+        ]
+    if len(found) != 1:
+        sys.exit(
+            f"no single adm0_srcid in {old} (found {found}): "
+            "add the GAUL L0 code to metadata.json's adm0_srcid"
+        )
+    return found[0]
+
+
 def write_names(  # noqa: PLR0913
     path: Path,
     *,
     iso3: str,
+    gaul: str,
     record: dict,
     m49: dict[str, str] | None,
     code_field: str,
     name_field: str,
 ) -> None:
-    """Fill or add every admin0 name column in one file."""
+    """Fill or add every admin0 name column and the GAUL code in one file."""
     conn = duckdb.connect()
     conn.execute("INSTALL spatial; LOAD spatial;")
     columns = [r[0] for r in conn.execute(f"DESCRIBE FROM '{path}'").fetchall()]
@@ -132,11 +157,16 @@ def write_names(  # noqa: PLR0913
             strict=True,
         )
     )
-    # Missing name columns go right before the code column, names before codes.
+    srcid = f"{code0}1"
+    values[srcid] = gaul
+    # Missing name columns go right before the code column, the GAUL code after it.
     select, params = [], []
     for column in columns:
+        if column == srcid:
+            continue
         added = [t for t in targets if t not in columns] if column == code0 else []
-        for name in [*added, column]:
+        after = [srcid] if column == code0 else []
+        for name in [*added, column, *after]:
             if name in values:
                 select.append(f'?::VARCHAR AS "{name}"')
                 params.append(values[name])
@@ -148,7 +178,7 @@ def write_names(  # noqa: PLR0913
         params,
     )
     tmp.replace(path)
-    for target in targets:
+    for target in [*targets, srcid]:
         log.info("%s: %s = %s", path.name, target, values[target])
 
 
@@ -164,10 +194,12 @@ def main() -> None:
     working = Path("02_working") / iso3 / args.version
     record = json.loads((working / "metadata.json").read_text(encoding="utf-8"))
     m49 = m49_row(iso3)
+    gaul = gaul_code(working, iso3, record)
     for path in named_files(working, iso3, record.get("supplemental_levels", [])):
         write_names(
             path,
             iso3=iso3,
+            gaul=gaul,
             record=record,
             m49=m49,
             code_field=args.code_field,
