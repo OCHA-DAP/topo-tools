@@ -38,8 +38,13 @@ sidebar:
 
 - A capital MUST NOT be moved, and every supplied column MUST be kept.
 - In each matched code column, a value naming exactly one unit at that
-  column's level MUST be replaced with that unit's code. Any other value
-  MUST be kept as supplied, with a logged count.
+  column's level MUST be replaced with that unit's code. A level with no
+  matched column MUST take as its column the one text column whose value
+  starts, and is shorter than, every non-blank code in the next finer
+  level's column, logging a warning when not exactly one does. In that
+  column, a value whose rows' finer units all lie in exactly one unit of
+  its level MUST be replaced with that unit's code. Any other value MUST
+  be kept as supplied, with a logged count.
 - `loc_pcode` MUST hold the code of the unit the capital represents, NULL
   when it has none. A supplied `loc_pcode` with any non-empty value MUST
   be kept as `loc_pcode1`, next to `loc_pcode`, raising `ValueError` if
