@@ -381,12 +381,9 @@ and leave its `gap` rows unreviewed.
    then rerun.
 6. [Packaging](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/6-packaging/how-to.md)
 
-   Admin0 is always an output. Before packaging, ask which layout to
-   publish: edge-matched only, or the original geometry plus an
-   edge-matched supplement. For the second, drop the stage 2 file's own
-   admin columns, then run `schema-join` with the name-cleaned file as the
-   join layer. Package that file as `{iso3}_admin{n}` (polygons, points
-   and lines), and package the edge-matched file with the `_em` suffix.
+   Admin0 is always an output. Clear `06_packaging/` first whenever this
+   stage reruns, then package the name-cleaned file in `05_names/` as
+   `{iso3}_admin{n}` (polygons, points and lines).
 
    When `00a_old/{iso3}_adminlines.parquet` exists, pass it to every
    `package` call with `--reference-lines`, so the admin0 lines carry their
