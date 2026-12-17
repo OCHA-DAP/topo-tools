@@ -62,8 +62,7 @@ def grid_pairs(  # noqa: PLR0913 (each param is a distinct required input)
 ) -> None:
     """Create `out` (pid, near_pid): left/right rows whose tol-padded bboxes overlap.
 
-    Joins on grid cells, counting each pair in the cell of its overlap's min corner.
-    `on` sees every non-geometry column; `near` sees all, on the pairs `on` keeps.
+    `on` sees non-geometry columns in the cell join; `near` sees all, on kept pairs.
     """
     # A 99th-percentile-extent cell keeps both cells per row and rows per cell small;
     # points are left out, or many points would shrink it to tol under long rows.
