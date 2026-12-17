@@ -169,11 +169,23 @@ empirical justification.
   to tell a genuine admin0 constant from a coarsest-in-file level that
   merely isn't actually admin0 (a file with no country column at all)
   without `level`; it only excludes columns with no real variation to report.
-- `target_column` MUST be non-empty only for a `code`/`name` row; every
-  `ambiguous`/`unmatched` row's `target_column` MUST be empty, since
-  applying drops any source column whose crosswalk `target_column` is
-  empty (see "Applying") and a human, not `schema-map`,
-  decides whether to keep such a column and under what name.
+- After resolution, an `ambiguous`/`unmatched` column with more than one
+  value, neither temporal nor fractional, MUST be confidence `attribute`
+  when it carries one resolved level's naming anchor (the part of that
+  level's code column name that differs from the other levels') and takes
+  at most one value per unit of that level. Its `target_column` MUST be
+  `name_field`'s text before `{n}`, the level number, `_`, then the column
+  name without the anchor (`adm3_type` → `adm3_type`), and its `note`
+  `attribute, level {n}`. When that target is already taken,
+  `target_column` MUST stay empty, with the `note` `attribute, level {n},
+  target {t} taken` and a warning.
+- `target_column` MUST be non-empty only for a `code`/`name`/`attribute`
+  row; every other row's `target_column` MUST be empty, since applying
+  drops any source column whose crosswalk `target_column` is empty (see
+  "Applying") and a human, not `schema-map`, decides whether to keep such
+  a column and under what name. `schema-map` MUST log one warning naming
+  every column with more than one value left with an empty
+  `target_column`.
 - `schema-map` MUST NOT call an LLM or any external service; matching is
   embedding and cardinality/containment logic only.
 

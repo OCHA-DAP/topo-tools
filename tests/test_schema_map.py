@@ -800,3 +800,63 @@ def test_shared_digit_in_unrelated_names_keeps_two_levels(coarser, finer, tmp_pa
     targets = [rows_out[c]["target_column"] for c in (coarser, finer)]
     assert all(targets), targets
     assert targets[0] != targets[1], targets
+
+
+def _typed_crosswalk(tmp_path, extra_column):
+    """3 x 4 units with a type, its translation, a category and one extra column."""
+    types = ["Urban", "Rural", "Settlement"]
+    rows = []
+    for a1 in range(3):
+        for a2 in range(4):
+            i = a1 * 4 + a2
+            kind = types[(a1 + a2) % 3]
+            rows.append(
+                (
+                    _unit_square(i),
+                    f"XY{a1:02d}",
+                    f"Region {a1}",
+                    f"XY{a1:02d}{a2:02d}",
+                    f"District {i}",
+                    kind,
+                    kind.upper(),
+                    ["x", "y", "z"][i % 3],
+                    types[(a1 + a2 + 1) % 3],
+                )
+            )
+    path = tmp_path / "typed.parquet"
+    columns = [
+        "geom",
+        "adm1_pcode",
+        "adm1_name",
+        "adm2_pcode",
+        "adm2_name",
+        "adm2_type",
+        "adm2_type1",
+        "category",
+        extra_column,
+    ]
+    _write_table(path, columns, rows)
+    out = tmp_path / "typed_crosswalk.csv"
+    map(path, out)
+    return _crosswalk(out)
+
+
+def test_unit_type_columns_map_as_attributes(tmp_path, caplog):
+    crosswalk = _typed_crosswalk(tmp_path, "adm2_kind")
+    assert crosswalk["adm2_type"]["target_column"] == "adm2_type"
+    assert crosswalk["adm2_type1"]["target_column"] == "adm2_type1"
+    assert crosswalk["adm2_type"]["note"] == "attribute, level 2"
+    assert crosswalk["category"]["target_column"] == ""
+    assert "will be dropped: category" in caplog.text
+    order = list(crosswalk)
+    assert order.index("adm2_name") < order.index("adm2_type")
+    assert order.index("adm2_type1") < order.index("adm2_pcode")
+
+
+def test_attribute_target_taken_stays_blank(tmp_path, caplog):
+    crosswalk = _typed_crosswalk(tmp_path, "adm2_code")
+    assert crosswalk["adm2_code"]["target_column"] == ""
+    assert (
+        crosswalk["adm2_code"]["note"] == "attribute, level 2, target adm2_code taken"
+    )
+    assert "adm2_code: attribute target adm2_code is taken" in caplog.text

@@ -11,15 +11,17 @@ from logging import getLogger
 
 from duckdb import DuckDBPyConnection
 
-from topo_tools.core.admin_columns import sibling_name
+from topo_tools.core.admin_columns import field_prefix, sibling_name
 from topo_tools.core.constants import (
     is_floating_duckdb_type,
     is_noise_column,
     is_temporal_duckdb_type,
 )
 from topo_tools.core.duckdb_utils import quote_identifier
+from topo_tools.core.schema_map._anchors import _common_prefix, level_attribute_columns
 from topo_tools.core.schema_map._constants import (
     CONFIDENCE_AMBIGUOUS,
+    CONFIDENCE_ATTRIBUTE,
     CONFIDENCE_SUPPLEMENTAL,
 )
 from topo_tools.core.schema_map._target_schema import TargetSchema
@@ -43,7 +45,7 @@ class _Row:
     source_column: str | None
     target_column: str | None
     note: str
-    role: str | None = None  # "code" or "name", for output ordering
+    role: str | None = None  # "code", "name" or "attribute", for output ordering
     level: int | None = None
     unique_count: int | None = None
 
@@ -703,17 +705,6 @@ def _build_chain(
     return [groups[i] for i in chain_indices], vetoed
 
 
-def _common_prefix(strings: list[str]) -> str:
-    """Return the characters every string shares at the start."""
-    if not strings:
-        return ""
-    lo, hi = min(strings), max(strings)
-    for i, ch in enumerate(lo):
-        if ch != hi[i]:
-            return lo[:i]
-    return lo
-
-
 def _pair_shared(a: str, b: str) -> int:
     prefix = _common_prefix([a, b])
     rest = [a[len(prefix) :][::-1], b[len(prefix) :][::-1]]
@@ -1128,6 +1119,55 @@ def resolve_columns(
     return rows
 
 
+def _map_attributes(
+    conn: DuckDBPyConnection, table: str, rows: dict[str, _Row], schema: TargetSchema
+) -> None:
+    """Target each unmapped column carrying one level's anchor, one value per unit."""
+    level_columns: dict[int, list[str]] = {}
+    for column, row in rows.items():
+        if row.level is not None and row.role is not None:
+            level_columns.setdefault(row.level, []).append(column)
+    codes = {
+        level: max(cols, key=lambda c: rows[c].unique_count or 0)
+        for level, cols in level_columns.items()
+    }
+    unmapped = [
+        c
+        for c, r in rows.items()
+        if r.target_column is None and (r.unique_count or 0) > 1
+    ]
+    excluded = _temporal_columns(conn, table, unmapped) | _fractional_columns(
+        conn, table, unmapped
+    )
+    candidates = [
+        c
+        for c in unmapped
+        if c not in excluded and CONFIDENCE_SUPPLEMENTAL not in rows[c].note
+    ]
+    taken = {r.target_column for r in rows.values() if r.target_column}
+    found = level_attribute_columns(conn, table, level_columns, codes, candidates)
+    for column, (level, kind) in found.items():
+        row = rows[column]
+        row.level = level
+        target = f"{field_prefix(schema.name_field)}{level}_{kind.strip('_')}"
+        if not kind.strip("_") or target in taken:
+            row.note = f"{CONFIDENCE_ATTRIBUTE}, level {level}, target {target} taken"
+            logger.warning(
+                "%s: attribute target %s is taken, left blank", column, target
+            )
+            continue
+        row.role, row.target_column = "attribute", target
+        row.note = f"{CONFIDENCE_ATTRIBUTE}, level {level}"
+        taken.add(target)
+    dropped = [c for c in unmapped if rows[c].target_column is None]
+    if dropped:
+        logger.warning(
+            "%d column(s) with several values have no target and will be dropped: %s",
+            len(dropped),
+            ", ".join(dropped),
+        )
+
+
 def main(
     conn: DuckDBPyConnection,
     name: str,
@@ -1138,11 +1178,12 @@ def main(
     table = f"{name}_01"
     columns = _candidate_columns(conn, table)
     rows = resolve_columns(conn, table, schema, level, implied_country=True)
+    _map_attributes(conn, table, rows, schema)
 
     def sort_key(row: _Row, source_position: int) -> tuple[int, int, int, int]:
         if row.level is None:
             return (1, 0, 0, source_position)
-        role_priority = 0 if row.role == "name" else 1
+        role_priority = {"name": 0, "attribute": 1}.get(row.role or "", 2)
         return (0, -row.level, role_priority, source_position)
 
     position = {c: i for i, c in enumerate(columns)}
