@@ -1388,3 +1388,46 @@ def test_match_fill_sets_input_columns_on_unmatched_overlay(tmp_path, multi_file
             f"SELECT pcode, id FROM '{output_path}' WHERE pcode = 'P2'"
         ).fetchall()
     assert rows == [("P2", 2)]
+
+
+@pytest.mark.parametrize("assign", ["one", "many"])
+def test_match_restore_dropped_keeps_unit_outside_every_overlay(
+    synthetic_inputs, synthetic_overlays, tmp_path, assign
+):
+    """Input 4 touches no overlay polygon, so it's restored; input 3 lies in B."""
+    output_path, issues_path = tmp_path / "out.parquet", tmp_path / "issues.parquet"
+    match(
+        synthetic_inputs,
+        synthetic_overlays,
+        output_path,
+        issues_path,
+        assign=assign,
+        restore_dropped=True,
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        kinds = conn.execute(
+            f"SELECT unit_a, kind FROM '{issues_path}' ORDER BY ALL"
+        ).fetchall()
+        kept = conn.execute(
+            "SELECT ST_Equals(geometry, ST_GeomFromText("
+            "'POLYGON((20 0, 21 0, 21 1, 20 1, 20 0))')) "
+            f"FROM '{output_path}' WHERE id = 4"
+        ).fetchall()
+    assert (4, "restored") in kinds
+    if assign == "one":
+        assert (3, "clip-empty") in kinds
+    assert kept == [(True,)]
+
+
+def test_match_restore_dropped_keeps_a_file_of_only_islands(
+    synthetic_overlays, tmp_path
+):
+    """No group runs when every input polygon is unassigned; the island survives."""
+    island_path, output_path = tmp_path / "island.parquet", tmp_path / "out.parquet"
+    _write_synthetic(island_path, _INPUT_WKT[3:])
+    match(island_path, synthetic_overlays, output_path, restore_dropped=True)
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        kept = conn.execute(f"SELECT id FROM '{output_path}'").fetchall()
+    assert kept == [(4,)]

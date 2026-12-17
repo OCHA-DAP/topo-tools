@@ -193,6 +193,16 @@ outcome to `edge-mosaic`'s own `merge`, given an equivalent
 raw/already-extended input polygon set against the same overlay polygon (see
 `docs/adr/0088`).
 
+**Restoring dropped polygons.** With `--restore-dropped`, `core.clip`'s
+`restore_dropped()` runs after the clip. It takes every `clip-empty` fid,
+plus every `unassigned` one without `--merge`, and joins their original
+geometry against the whole overlay layer, `ST_Subdivide`d, with a lone
+`ST_Intersects`. A polygon with no hit goes back into the output with its
+original geometry. A polygon with any hit stays dropped, because a
+neighbouring overlay polygon's clipped units may hold that land.
+`edge-mosaic` runs the same helper per input file, before each file's
+results are spilled.
+
 **Materially weaker safety profile than `edge-mosaic`'s input
 passthrough.** `edge-mosaic`'s passthrough geometry was already a
 finished, validated `edge_extend()` output before the run even started.

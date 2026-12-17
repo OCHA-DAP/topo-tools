@@ -4,7 +4,7 @@ from pathlib import Path
 
 from duckdb import DuckDBPyConnection
 
-from topo_tools.core.clip import build_tiles
+from topo_tools.core.clip import build_tiles, restore_dropped
 from topo_tools.core.clip import main as clip_main
 
 
@@ -22,10 +22,13 @@ def main(  # noqa: PLR0913
     raise_if_empty: bool = True,
     original_table: str | None = None,
     tiles: str | None = None,
+    restore: str | None = None,
 ) -> None:
     """Clip each assigned input polygon to its overlay, isolated per overlay fid.
 
     Without `tiles`, `{name}_02_tiles` is built from this call's input and dropped.
+    With `restore` naming the full overlay table, dropped rows touching none of it
+    are restored.
     """
     result_table = result_table or f"{name}_03"
     carry_sql = "".join(f', a."{c}" AS "{c}"' for c in (carry_columns or []))
@@ -68,6 +71,14 @@ def main(  # noqa: PLR0913
         conn.execute(f'DROP TABLE IF EXISTS "{name}_02_clip_in"')
         if own_tiles:
             conn.execute(f'DROP TABLE IF EXISTS "{tiles}"')
+    if restore:
+        restore_dropped(
+            conn,
+            result_table,
+            f"{name}_input_01",
+            f'"{restore}"',
+            unassigned=None if passthrough else f"{name}_02_unassigned",
+        )
 
     if passthrough:
         conn.execute(f"""--sql

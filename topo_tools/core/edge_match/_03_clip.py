@@ -4,7 +4,7 @@ from pathlib import Path
 
 from duckdb import DuckDBPyConnection
 
-from topo_tools.core.clip import build_tiles
+from topo_tools.core.clip import build_tiles, restore_dropped
 from topo_tools.core.clip import main as clip_main
 from topo_tools.core.edge_match._constants import PASSTHROUGH_OVERLAY_FID
 
@@ -17,11 +17,13 @@ def main(  # noqa: PLR0913
     threads: int | None = None,
     debug: bool = False,
     passthrough: bool = False,
+    restore: str | None = None,
 ) -> None:
     """Clip every real group's rows to its own overlay_fid's geometry.
 
     With passthrough=True, the orphan group's rows (PASSTHROUGH_OVERLAY_FID)
-    are split out first and unioned back in afterward, unclipped.
+    are split out first and unioned back in afterward, unclipped. With `restore`
+    naming the full overlay table, dropped rows touching none of it are restored.
     """
     clip_in = f"{name}_03a"
     if passthrough:
@@ -47,6 +49,18 @@ def main(  # noqa: PLR0913
         original_table=f"{name}_input_01",
         tiles=tiles,
     )
+
+    if restore:
+        restore_dropped(
+            conn,
+            f"{name}_04",
+            f"{name}_input_01",
+            f'"{restore}"',
+            unassigned=None if passthrough else f"{name}_02_unassigned",
+        )
+        if not conn.execute(f'SELECT count(*) FROM "{name}_04"').fetchall()[0][0]:
+            msg = f"match: no group produced any output for {name}"
+            raise RuntimeError(msg)
 
     if passthrough:
         conn.execute(f"""--sql

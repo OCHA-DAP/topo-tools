@@ -56,6 +56,7 @@ _STEP_TABLES = {
     "clip": [
         "{n}_04",
         "{n}_04_dropped",
+        "{n}_04_restored",
         "{n}_04_detached",
         "{n}_04_cover",
         "{n}_02_gap_fill",
@@ -92,6 +93,7 @@ def match(  # noqa: C901, PLR0912, PLR0913, PLR0915
     name_field: str | None = None,
     code_field: str | None = None,
     depth_column: str = "level",
+    restore_dropped: bool = False,
 ) -> None:
     """Match one or more input layers to their best-overlapping overlay polygon."""
     if match_column is not None and (overlay_match_column or input_match_column):
@@ -198,6 +200,7 @@ def match(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 prefer=prefer,
                 fill=fill,
                 clean=clean,
+                restore_dropped=restore_dropped,
                 fill_schema=fill_schema,
                 name_field=name_field,
                 code_field=code_field,
@@ -214,7 +217,7 @@ def match(  # noqa: C901, PLR0912, PLR0913, PLR0915
                     logger.info("=== %s ===", s)
                 if s == "inputs":
                     inputs.main(conn, name, single_path, overlay_path)
-                    if passthrough:
+                    if passthrough or restore_dropped:
                         create_lookup_copy(
                             conn, f"{name}_overlay_01", f"{name}_overlay_full"
                         )
@@ -268,6 +271,7 @@ def match(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         carry_columns=resolved_overlay_columns,
                         input_columns=resolved_input_columns,
                         passthrough=passthrough,
+                        allow_empty=restore_dropped,
                     )
                 elif s == "clip":
                     if not merge_resolved:
@@ -292,6 +296,7 @@ def match(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         threads=threads,
                         debug=debug,
                         passthrough=passthrough,
+                        restore=f"{name}_overlay_full" if restore_dropped else None,
                     )
                     if passthrough:
                         fill_unmatched_overlays(
@@ -408,6 +413,7 @@ def _match_multi_file(  # noqa: C901, PLR0913, PLR0917
     name_field: str | None,
     code_field: str | None,
     depth_column: str,
+    restore_dropped: bool = False,
 ) -> None:
     """Load/assign one input file at a time, sharing one already-loaded overlay layer.
 
@@ -498,9 +504,16 @@ def _match_multi_file(  # noqa: C901, PLR0913, PLR0917
         carry_columns=resolved_overlay_columns,
         input_columns=resolved_input_columns,
         passthrough=passthrough,
+        allow_empty=restore_dropped,
     )
     clip.main(
-        conn, name, tmp_dir_path, threads=threads, debug=debug, passthrough=passthrough
+        conn,
+        name,
+        tmp_dir_path,
+        threads=threads,
+        debug=debug,
+        passthrough=passthrough,
+        restore=f"{name}_overlay_01" if restore_dropped else None,
     )
     if passthrough:
         # _overlay_01 was restored to full above, identical to _overlay_full,

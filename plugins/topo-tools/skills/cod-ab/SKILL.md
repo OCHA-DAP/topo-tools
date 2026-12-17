@@ -273,7 +273,7 @@ and leave its `gap` rows unreviewed.
    `adm0_names`, as in `xjk/`), write the reference admin0 with
    `uv run <skill-dir>/scripts/locations.py outline {iso3} {version}`,
    the outline of the units the source replaces, instead of taking one as
-   below. After `edge-match` and measuring dropped units, run
+   below. After `edge-match` and measuring restored units, run
    `uv run <skill-dir>/scripts/locations.py append {output} {iso3} {version} --code-field {code column template, e.g. adm{n}_code}`,
    which adds the kept units, then `schema-fill` its
    `{output stem}_snapshot.parquet` into
@@ -291,30 +291,32 @@ and leave its `gap` rows unreviewed.
    it; when matching columns select different features, ask which:
    `COPY (SELECT * REPLACE (ST_Transform(geometry, 'OGC:CRS84') AS geometry) FROM '00_shared/{admin0}.parquet' WHERE trim(upper("{column}"::VARCHAR)) = upper('{iso3}')) TO '02_working/{iso3}/{version}/03_edge_matching/{iso3}_admin0.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2')`.
 
-   After `edge-match`, measure each stage 2 unit's area inside the
-   reference admin0 with DuckDB (`spatial` loaded,
+   Run `edge-match` with `--restore-dropped`, which keeps each unit lying
+   wholly outside every polygon of the reference admin0 with its own
+   geometry, as a `restored` issue row. Then measure each stage 2 unit's
+   area inside the reference admin0 with DuckDB (`spatial` loaded,
    `SET geometry_always_xy = true`,
-   `ST_Area(ST_Transform(ST_Intersection(unit, admin0), 'EPSG:6933'))`). A unit with none
-   inside is dropped (their count matches the issues file's `clip-empty`
-   rows); one with under half inside is partly cut. Dropping units is a
-   defect: when any unit is dropped, stop and report
+   `ST_Area(ST_Transform(ST_Intersection(unit, admin0), 'EPSG:6933'))`). A
+   unit with none inside is still kept: restored with its own geometry (a
+   `restored` row), or, when its extension reached admin0, as a piece of
+   admin0 near its own land. One with under half inside is partly cut.
+   Check that the output has as many units as the stage 2 file, and report
+   the unit counts before and after, the restored and partly cut counts,
+   the total area before and after, and each cluster of units with none
+   inside (number, unit count, centre, parent names) with its PNG path,
+   rendered by
+   `preview.py features {stage 2 file} 03_edge_matching/previews/{iso3}_outside.png --cluster --label {first name column} --units {stage 2 file} --reference {admin0} --where "ST_Area(ST_Intersection(geometry, (SELECT ST_Union_Agg(geometry) FROM read_parquet('{admin0}')))) = 0"`.
 
-   - the dropped units' count and names
-   - every parent unit, at each coarser level, whose units were all
-     dropped (grouped by its code column, or its name column when it has
-     no codes)
-   - the partly cut units' count, as information
-   - the total area before and after
-   - each cluster of dropped units (number, unit count, centre, parent
-     names) with its PNG path, rendered by
-     `preview.py features {stage 2 file} 03_edge_matching/previews/{iso3}_dropped.png --cluster --label {first name column} --units {stage 2 file} --reference {admin0} --where "ST_Area(ST_Intersection(geometry, (SELECT ST_Union_Agg(geometry) FROM read_parquet('{admin0}')))) = 0"`
+   A remaining `clip-empty`, `unassigned` or `dropped_group` row is a unit
+   still dropped, which is a defect: stop and report those units' count
+   and names, and every parent unit, at each coarser level, whose units
+   were all dropped (grouped by its code column, or its name column when
+   it has no codes). Then ask the user to choose: continue without these
+   units, or rerun stage 3 with a different admin0 the user puts in
+   `00_shared/` (never propose one). Continue only on an explicit choice,
+   and ask again when resuming at stage 4 before `04_codes/` has output.
 
-   Then ask the user to choose: continue without these units; code the
-   full geometry first (stages 4 and 5 run on the stage 2 file); or rerun
-   stage 3 with a different admin0 the user puts in `00_shared/` (never
-   propose one). Continue only on an explicit choice, and ask again when
-   resuming at stage 4 before `04_codes/` has output. Render the
-   output's largest `gap` and `detached-part` rows with
+   Render the output's largest `gap` and `detached-part` rows with
    `preview.py issues {issues} 03_edge_matching/previews/ --units {output} --reference {admin0} --kind {kind}`
    and check them against both base layers before accepting the output.
 
@@ -352,9 +354,6 @@ and leave its `gap` rows unreviewed.
    output gets level 0's code column. If `code-create` stops on units with
    no source code and the same names, show them to the user and ask
    whether to merge them or tell them apart.
-
-   Code the stage 2 file in place of the stage 3 output when the user
-   chose to code the full geometry first.
 
    Code a supplemental layer with the same command and flags as the base,
    then run
@@ -423,11 +422,6 @@ and leave its `gap` rows unreviewed.
    `error` row. Show the user every `error` row of the summary; once they
    are fixed, rerun, or once the user accepts them, rerun with
    `--no-block`.
-
-   When the name-cleaned file in `05_names/` has more units than the stage 3
-   output (the full geometry was coded first), ask whether to package it
-   as is, or rerun `edge-match` on it with the same admin0, overwriting
-   the stage 3 output, and package that.
 
    After packaging, except in a folder for another adm0 code (say it was
    skipped in the summary), run
