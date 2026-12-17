@@ -224,9 +224,8 @@ dropped, codes kept as given, a column dropped), append one sentence
 stating the result to `metadata.json`'s `caveats` list (limits a data
 user should know) or `admin_notes` list (levels, codes and names),
 without asking. Stage 4's answer sets `methodology_pcodes` (e.g.
-"Sequential P-codes, source codes in adm{n}_srcid"). Set `update_type` to
-`minor` only when `change` against `00a_old/` reports no boundary change
-(it defaults to `major`).
+"Sequential P-codes, source codes in adm{n}_srcid"). Stage 6 sets
+`update_type` from `change` against `00a_old/` (it defaults to `major`).
 
 A supplemental layer (`metadata.json`'s `supplemental_levels`) runs
 through every stage beside the base, into the same stage folders, as each
@@ -424,7 +423,12 @@ and leave its `gap` rows unreviewed.
    `--no-block`.
 
    After packaging, except in a folder for another adm0 code (say it was
-   skipped in the summary), run
+   skipped in the summary), compare the finest base layer
+   `06_packaging/{iso3}_admin{N}.parquet` with
+   `00a_old/{iso3}_admin{N}.parquet`, when it exists, with
+   `topo-tools change {old} {new} 02_working/{iso3}/{version}/candidates/{iso3}_release_changelog.parquet --link-by-code`,
+   and set `metadata.json`'s `update_type` to `minor` when every changelog
+   row is `unchanged` or `renamed`, else `major`. Then run
    `uv run <skill-dir>/scripts/metadata.py {iso3} {version}`
    with `--code-field adm{n}_pcode`, from the workspace root. It
    writes `06_packaging/{iso3}_metadata.csv` and `{iso3}_metadata.parquet`
@@ -450,17 +454,19 @@ If so, export it as a release candidate (`rc`):
    `03_outputs/{iso3}/{version}/{iso3}_{version}_rc{NN}.gdb` with
    `uv run <skill-dir>/scripts/convert.py to-gdb {gdb} {parquet}...`, and
    the metadata, when present, as a `metadata` table (`metadata={iso3}_metadata.parquet`).
-3. Compare this candidate's finest base layer
-   `06_packaging/{iso3}_admin{N}.parquet` with the previous one's:
-   `00a_old/{iso3}_admin{N}.parquet` for `rc01` (skipped when absent),
-   else the same layer from the previous candidate's GDB, written with
+3. Set `{changelog}` to the comparison with the previous release or
+   candidate: for `rc01`, stage 6's
+   `02_working/{iso3}/{version}/candidates/{iso3}_release_changelog.parquet`
+   (none when `00a_old/` is absent); else run
+   `topo-tools change {old} 06_packaging/{iso3}_admin{N}.parquet 02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog.parquet --link-by-code`,
+   `{old}` being the same layer from the previous candidate's GDB, written
+   with
    `uv run <skill-dir>/scripts/convert.py to-parquet {previous gdb} 02_working/{iso3}/{version}/candidates/rc{MM}/`,
-   `{MM}` being the previous candidate's number. Run
-   `topo-tools change {old} {new} 02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog.parquet --link-by-code`,
-   which also writes `{iso3}_rc{NN}_changelog_overlay.parquet` there.
+   `{MM}` being the previous candidate's number. Each run also writes
+   `{changelog stem}_overlay.parquet` beside it.
 4. Write `03_outputs/{iso3}/{version}/{iso3}_{version}_rc{NN}_review.gdb` with
-   `convert.py to-gdb {gdb} {stage}={issues.parquet}... change=02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog_overlay.parquet changelog=02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog.parquet`,
-   leaving out `change` and `changelog` when step 3 was skipped:
+   `convert.py to-gdb {gdb} {stage}={issues.parquet}... change={changelog stem}_overlay.parquet changelog={changelog}`,
+   leaving out `change` and `changelog` when there's no `{changelog}`:
    each stage's issues file as a layer named after its stage without the
    number prefix (`schema`, `topology`, ...), with `names` taking
    `{iso3}_admin{n}_name_fixes.parquet`, plus step 3's map layer as
