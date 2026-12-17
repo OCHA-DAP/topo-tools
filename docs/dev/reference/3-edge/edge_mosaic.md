@@ -67,6 +67,12 @@ See [edge-match](edge_match.md) for the rules `edge-mosaic` shares with it.
 - An input polygon whose clipped result is empty MUST be dropped from the output,
   not treated as fatal, and MUST be recorded in the issues report as a
   `kind='clip-empty'` row (see Outputs).
+- With `--restore-dropped`, an input polygon dropped as `clip-empty` or,
+  without `--merge`, left `unassigned` MUST be kept with its own geometry
+  when it intersects no overlay polygon at all, reported as a
+  `kind='restored'` issue row instead. One that intersects any overlay
+  polygon MUST stay dropped with its `clip-empty` or `unassigned` row.
+  Without the flag, every such input polygon MUST stay dropped.
 - `edge-mosaic` MUST merge or keep every clip-detached piece in the clipped result, recording each one with an edge
   neighbour as a `kind='detached-part'` row.
 - `edge-mosaic` MUST raise if zero input polygons were ever assigned to any overlay polygon,

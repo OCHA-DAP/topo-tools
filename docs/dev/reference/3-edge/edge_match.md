@@ -90,6 +90,12 @@ See [edge-extend](edge_extend.md) for the rules `edge-match` shares with it.
   dropping just that group.
 - `edge-match` MUST merge or keep every clip-detached piece in the clipped result, recording each one with an edge
   neighbour as a `kind='detached-part'` row.
+- With `--restore-dropped`, an input polygon dropped as `clip-empty` or,
+  without `--merge`, left `unassigned` MUST be kept with its own geometry
+  when it intersects no overlay polygon at all, reported as a
+  `kind='restored'` issue row instead. One that intersects any overlay
+  polygon MUST stay dropped with its `clip-empty` or `unassigned` row.
+  Without the flag, every such input polygon MUST stay dropped.
 
 ## Coverage clean
 
