@@ -235,7 +235,8 @@ and leave its `gap` rows unreviewed.
 1. [Schema](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/1-schema/how-to.md)
 2. [Topology](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/2-topology/how-to.md)
 
-   Run `topo-clean` with its defaults. For each `gap` row it leaves
+   Run `topo-clean` with its defaults, skipping the guide's separate
+   `topo-detect` run, since `topo-clean` reports the same defects. For each `gap` row it leaves
    unfilled, measure its overlap with every coarser layer the source
    supplied (the `schema-join` join layers) and report its area per
    parent unit. Render the largest with
@@ -352,7 +353,8 @@ and leave its `gap` rows unreviewed.
    Pass the `--code-field`/`--name-field` templates in every case, so the
    output gets level 0's code column. If `code-create` stops on units with
    no source code and the same names, show them to the user and ask
-   whether to merge them or tell them apart.
+   whether to merge them or tell them apart. Skip the guide's closing
+   `code-detect` run: `package` runs it at stage 6.
 
    Code a supplemental layer with the same command and flags as the base,
    then run
