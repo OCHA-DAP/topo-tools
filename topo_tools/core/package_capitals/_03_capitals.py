@@ -216,7 +216,7 @@ def _name_mismatches(  # noqa: PLR0913, PLR0917
         ).fetchall()[0]
         total, used = counts[0], set()
         for n, (a, b) in sorted(zip(counts[1:], pairs, strict=True), reverse=True):
-            if n * 2 < total or a in taken or b in used:
+            if not n or n * 2 < total or a in taken or b in used:
                 continue
             taken.add(a)
             used.add(b)
