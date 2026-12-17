@@ -56,7 +56,8 @@ def main(
     for n, level in sorted(levels.items()):
         parent = levels.get(n - 1)
         parent_sql = f"{_ident(parent.code)}::VARCHAR" if parent else "NULL::VARCHAR"
-        values = [f"{_ident(c)}::VARCHAR" for c in attributes.get(n, [])]
+        # Aggregated, so a value NULL on some of a unit's rows never splits it.
+        values = [f"max({_ident(c)})::VARCHAR" for c in attributes.get(n, [])]
         attributes_sql = (
             f"nullif(concat_ws(', ', {', '.join(values)}), '')"
             if values

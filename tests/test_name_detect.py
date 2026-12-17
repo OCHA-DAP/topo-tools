@@ -424,3 +424,19 @@ def test_duplicate_reason_skips_many_valued_columns(tmp_path):
     detect(path, out, **_FIELDS)
     (row,) = [r for r in _read(out) if r["kind"] == "duplicate-name"]
     assert row["reason"].endswith("XY0101, XY0102")
+
+
+def test_partly_null_type_does_not_split_a_unit(tmp_path):
+    path = tmp_path / "partnull.parquet"
+    _write_typed(path, ["Urban", "Rural"])
+    with duckdb.connect() as conn:
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        conn.execute(
+            f"COPY (FROM '{path}' UNION ALL "
+            f"SELECT * REPLACE (NULL AS adm2_type, ST_Point(99, 0) AS geom) "
+            f"FROM '{path}' WHERE adm2_code = 'XY0101') TO '{path}'"
+        )
+    out = tmp_path / "issues.csv"
+    detect(path, out, **_FIELDS)
+    (row,) = [r for r in _read(out) if r["kind"] == "duplicate-name"]
+    assert row["reason"].endswith("XY0101 (Urban), XY0102 (Rural)")
