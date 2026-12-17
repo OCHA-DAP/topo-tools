@@ -188,22 +188,28 @@ def test_blank_column_never_nests(polygons, tmp_path, caplog):
     assert "no single level-1 code column nests the level-2 codes ([])" in caplog.text
 
 
-def test_admin_name_differing_from_its_unit_is_warned(polygons, tmp_path):
+def test_admin_name_differing_from_its_unit_is_warned(tmp_path):
+    polygons = tmp_path / "admin2.parquet"
     capitals = tmp_path / "capitals.parquet"
-    rows = [("North", "P1", "p1", 2, 3), ("South", "Q2", "p2", 3, 14)]
-    values = ", ".join(
-        f"(1, '{t}', '{n}', '{c}', ST_Point({x}, {y}))" for t, n, c, x, y in rows
-    )
     with _con() as conn:
-        conn.execute(
-            f"COPY (SELECT * FROM (VALUES {values}) AS t(adm_p_lvl, name, "
-            f"adm1_name, adm1_pcode, geom)) TO '{capitals}'"
-        )
+        conn.execute(f"""
+            COPY (SELECT 'P1' AS adm1_name, 'P1' AS adm1_pcode,
+                         'a' || i AS adm2_name, 'A' || i AS adm2_pcode,
+                         ST_MakeEnvelope(i, 0, i + 1, 1) AS geom
+                  FROM range(10) t(i)) TO '{polygons}'
+        """)
+        conn.execute(f"""
+            COPY (SELECT 2 AS adm_p_lvl, 'Town' || i AS name,
+                         CASE WHEN i = 0 THEN 'Q1' ELSE 'P1' END AS adm1_name,
+                         'P1' AS adm1_pcode, 'A' || i AS adm2_pcode,
+                         ST_Point(i + 0.2, 0.2) AS geom
+                  FROM range(10) t(i)) TO '{capitals}'
+        """)
     out = tmp_path / "out.parquet"
     package_capitals(polygons, capitals, out, *_FIELDS)
-    assert _read(out, "name, adm1_name") == [("North", "P1"), ("South", "Q2")]
+    assert _read(out, "adm1_name") == [("P1",)] * 9 + [("Q1",)]
     issues = _read(
         tmp_path / "out_issues.parquet",
         "kind, severity, level, pcode, supplied_name, unit_name",
     )
-    assert issues == [("name-mismatch", "warn", 1, "P2", "Q2", "P2")]
+    assert issues == [("name-mismatch", "warn", 1, "P1", "Q1", "P1")]

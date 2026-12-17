@@ -16,6 +16,8 @@ from topo_tools.core.package_points._03_reference import (
 logger = getLogger(__name__)
 
 CODE_COLUMN = "loc_pcode"
+# A city's own name rarely equals its unit's for this share of capitals.
+NAME_AGREEMENT = 0.9
 ERROR_KINDS = (
     "unknown-code",
     "ambiguous-code",
@@ -216,7 +218,7 @@ def _name_mismatches(  # noqa: PLR0913, PLR0917
         ).fetchall()[0]
         total, used = counts[0], set()
         for n, (a, b) in sorted(zip(counts[1:], pairs, strict=True), reverse=True):
-            if not n or n * 2 < total or a in taken or b in used:
+            if not n or n < NAME_AGREEMENT * total or a in taken or b in used:
                 continue
             taken.add(a)
             used.add(b)

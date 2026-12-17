@@ -43,7 +43,7 @@ package_capitals("admin3.parquet", "ukr_admincapitals.parquet")
    not rewritten: a capitals layer's name columns carry no shared key with
    the packaged ones (`adm3_pcode` against `adm3_code`), so each level
    pairs columns by agreement instead. Every pair agreeing on at least
-   half the linked capitals is checked, since a level often has several
+   90% of the linked capitals is checked, since a level often has several
    name columns (`adm2_name`, `adm2_name1`) and the best-agreeing pair
    alone would skip a typo in the other.
 3. **`_04_outputs`**: `package-points`' export stage.
