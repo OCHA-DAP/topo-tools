@@ -87,10 +87,10 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
      write any attribution or change-notice condition into
      `methodology_dataset`, and an unresolved one (no licence published,
      third-party data excluded) into `caveats`. If the user also dropped an
-     old version, ask which one to compare against. For a user-supplied old version, ask its version;
-     `{version}` is the next one after it. Propose `{version}` and have the
-     user confirm it. Extract a
-     `.zip` into `01_inputs/` first with
+     old version, ask which one to compare against. For a user-supplied
+     old version, ask its version; `{version}` is the next one after it.
+     Propose `{version}` and have the user confirm it. Extract a `.zip`
+     into `01_inputs/` first with
      `uv run python -m zipfile -e {zip} 01_inputs/`, not `unzip` (it
      misreads non-UTF-8 member names), and treat each dataset inside it
      (`.shp`, `.gdb`, `.gpkg`, `.geojson`) as its own file. Convert each
@@ -170,8 +170,10 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    file/layer, report feature count, column names, and a few sample
    p-code/name values via DuckDB. Use the deepest full-coverage file/layer
    as the base, carried past stage 1 with any supplemental layer (every
-   ancestor level is derived from it by dissolve in stage 6), and the folder's adm0 code in capitals (`PAK`,
-   `XJK`) as stage 4's `--root-code`. State both before continuing, with the base's name, feature count, and why it qualifies,
+   ancestor level is derived from it by dissolve in stage 6), and the
+   folder's adm0 code in capitals (`PAK`, `XJK`) as stage 4's
+   `--root-code`. State both before continuing, with the base's name,
+   feature count, and why it qualifies,
    plus each level's concept name (Province, District, ...) suggested
    from the source's layer or column names, recorded as `admin_names`
    (`{"1": "Province", ...}`) in `metadata.json`, plus each name column's
@@ -180,9 +182,10 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    points (one point per unit, with a level column), confirm it with the
    user and record its file name as `points_layer`; likewise a capitals
    layer (one point per capital, with a level column) as `capitals_layer`.
-   Check each level's coverage before choosing: sum `ST_Area_Spheroid`
-   per level and per parent unit (`SET geometry_always_xy = true`), and
-   compare with the parent level. A level under 95% of its parent's area,
+   Check each level's coverage before choosing: sum
+   `ST_Area(ST_Transform(geometry, 'EPSG:6933'))` per level and per parent
+   unit (`SET geometry_always_xy = true`), and compare with the parent
+   level. A level under 95% of its parent's area,
    or with any parent unit under half covered, is partial (settlement
    footprints, for one), however complete its codes, counts and bounds look.
    When the deepest level is partial, propose the deepest full level as the
@@ -420,7 +423,7 @@ and leave its `gap` rows unreviewed.
    base's with
    `COPY (FROM '06_packaging/{iso3}_points.parquet' UNION ALL BY NAME FROM '06_packaging/supplemental/{iso3}_points.parquet') TO '06_packaging/{iso3}_points_all.parquet' (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION 'V2')`,
    replace `{iso3}_points.parquet` with that file, and delete the
-   folder. Its `gap` warnings are expected.
+   folder.
 
    `package` writes `{stem}_{stage}_issues.parquet` reports and
    `{stem}_validate_summary.csv` into `06_packaging/` and stops on any
