@@ -248,14 +248,23 @@ def to_gdb(out: Path, layers: list[str]) -> None:
     """Write each `[name=]path` GeoParquet file as one FileGDB layer, in row order."""
     if out.exists():
         sys.exit(f"Refusing to overwrite {out}")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    con = _connect()
+    named = []
     for arg in layers:
         name, _, path_str = arg.rpartition("=")
         path = Path(path_str)
         name = name or path.stem
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
             sys.exit(f"Invalid FileGDB layer name {name!r}: start with a letter")
+        named.append((name, path))
+    seen: dict[str, Path] = {}
+    for name, path in named:
+        # FileGDB layer names are case-insensitive.
+        if name.lower() in seen:
+            sys.exit(f"Layer {name!r} given twice: {seen[name.lower()]} and {path}")
+        seen[name.lower()] = path
+    out.parent.mkdir(parents=True, exist_ok=True)
+    con = _connect()
+    for name, path in named:
         geometry_type = _geometry_type(con, path)
         columns = [
             c for (c, *_) in con.execute(f"DESCRIBE FROM {_sql_str(path)}").fetchall()
