@@ -450,13 +450,20 @@ If so, export it as a release candidate (`rc`):
    `03_outputs/{iso3}/{version}/{iso3}_{version}_rc{NN}.gdb` with
    `uv run <skill-dir>/scripts/convert.py to-gdb {gdb} {parquet}...`, and
    the metadata, when present, as a `metadata` table (`metadata={iso3}_metadata.parquet`).
-3. Write `{iso3}_{version}_rc{NN}_review.gdb` alongside it with
-   `convert.py to-gdb {gdb} {stage}={issues.parquet}... change={change.parquet}`:
+3. Compare this candidate's finest base layer
+   `06_packaging/{iso3}_admin{N}.parquet` with the previous one's:
+   `00a_old/{iso3}_admin{N}.parquet` for `rc01` (skipped when absent),
+   else the same layer from the previous candidate's GDB, written with
+   `uv run <skill-dir>/scripts/convert.py to-parquet {previous gdb} 02_working/{iso3}/{version}/candidates/rc{MM}/`,
+   `{MM}` being the previous candidate's number. Run
+   `topo-tools change {old} {new} 02_working/{iso3}/{version}/candidates/{iso3}_rc{NN}_changelog.parquet --link-by-code`,
+   which also writes `{iso3}_rc{NN}_changelog_overlay.parquet` there.
+4. Write `{iso3}_{version}_rc{NN}_review.gdb` alongside it with
+   `convert.py to-gdb {gdb} {stage}={issues.parquet}... change={iso3}_rc{NN}_changelog_overlay.parquet changelog={iso3}_rc{NN}_changelog.parquet`:
    each stage's issues file as a layer named after its stage without the
    number prefix (`schema`, `topology`, ...), with `names` taking
-   `{iso3}_admin{n}_name_fixes.parquet`, plus `change` output
-   comparing this candidate against the previous one (`rc01`: against
-   `00a_old/`, skipped when absent), and each `package` report in
+   `{iso3}_admin{n}_name_fixes.parquet`, plus step 3's map layer as
+   `change` and its table as `changelog`, and each `package` report in
    `06_packaging/` (`{stem}_schema_issues.parquet` and so on) as
    `validate_schema`, `validate_topo`, `validate_code` and
    `validate_name`, plus `validate_points` for
