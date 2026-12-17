@@ -195,6 +195,28 @@ def test_blank_column_never_nests(polygons, tmp_path, caplog):
     assert "no single level-1 code column nests the level-2 codes ([])" in caplog.text
 
 
+def test_code_on_several_units_goes_to_the_one_covering_the_capital(tmp_path, caplog):
+    polygons = tmp_path / "admin2.parquet"
+    values = ", ".join(
+        f"('{p}', '{p}', '{p_old}', '{a}', '{a}', "
+        f"'{a_old if p == 'P2' else 's'}', ST_GeomFromText('{w}'))"
+        for p, p_old, a, a_old, w in _UNITS
+    )
+    with _con() as conn:
+        conn.execute(
+            f"COPY (SELECT * FROM (VALUES {values}) AS t(adm1_name, adm1_pcode, "
+            f"adm1_pcode1, adm2_name, adm2_pcode, adm2_pcode1, geom)) TO '{polygons}'"
+        )
+    caps, out = tmp_path / "capitals.parquet", tmp_path / "out.parquet"
+    _capitals(
+        caps,
+        [(1, "East", "p1", "s", None, 12, 3), (1, "North", "p2", "s", None, 2, 13)],
+    )
+    package_capitals(polygons, caps, out, *_FIELDS)
+    assert _read(out, "name, adm2_pcode") == [("East", "A2"), ("North", "s")]
+    assert "1 adm2_pcode value(s) match no single unit" in caplog.text
+
+
 def test_admin_name_differing_from_its_unit_is_warned(tmp_path):
     polygons = tmp_path / "admin2.parquet"
     capitals = tmp_path / "capitals.parquet"
