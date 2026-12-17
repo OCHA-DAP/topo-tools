@@ -92,11 +92,22 @@ def adm0_names(
 
 def gaul_code(working: Path, iso3: str, record: dict) -> str:
     """Return metadata.json's `adm0_srcid`, else the previous release's one value."""
-    if str(record.get("adm0_srcid", "")).strip():
-        return str(record["adm0_srcid"]).strip()
+    given = record.get("adm0_srcid")
+    if isinstance(given, int | str) and not isinstance(given, bool):
+        if str(given).strip():
+            return str(given).strip()
+    elif given is not None:
+        sys.exit(
+            f"metadata.json's adm0_srcid must be text or a whole number: {given!r}"
+        )
     old = working / "00a_old" / f"{iso3}_admin0.parquet"
     found = []
-    if old.exists():
+    columns = (
+        [r[0] for r in duckdb.sql(f"DESCRIBE FROM '{old}'").fetchall()]
+        if old.exists()
+        else []
+    )
+    if "adm0_srcid" in columns:
         found = [
             r[0]
             for r in duckdb.sql(
