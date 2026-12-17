@@ -411,8 +411,10 @@ and leave its `gap` rows unreviewed.
 
    Package a supplemental layer at level `{n}` with
    `package --min-level {n} --no-block --output 06_packaging/supplemental/{iso3}_{x}.parquet`.
-   Its `notch` errors are accepted: list their count for the user. Stop on
-   any other `error` row of its summary as for the base. Then move its
+   Its `notch` errors are accepted: give the user their count and record
+   it in `metadata.json`'s `caveats`. Show the user every other `error` row
+   of its summary and leave its outputs in `supplemental/` until each is
+   fixed and the call rerun, or the user accepts it. Then move its
    `{iso3}_admin{n}.parquet`, its issues reports and its validate summary
    up into `06_packaging/`, append its points to the
    base's with
