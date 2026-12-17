@@ -1144,13 +1144,14 @@ def _map_attributes(
         for c in unmapped
         if c not in excluded and CONFIDENCE_SUPPLEMENTAL not in rows[c].note
     ]
-    taken = {r.target_column for r in rows.values() if r.target_column}
+    # DuckDB identifiers are case-insensitive, so `adm2_NAME` collides with `adm2_name`.
+    taken = {r.target_column.lower() for r in rows.values() if r.target_column}
     found = level_attribute_columns(conn, table, level_columns, codes, candidates)
     for column, (level, kind) in found.items():
         row = rows[column]
         row.level = level
         target = f"{field_prefix(schema.name_field)}{level}_{kind.strip('_')}"
-        if not kind.strip("_") or target in taken:
+        if not kind.strip("_") or target.lower() in taken:
             row.note = f"{CONFIDENCE_ATTRIBUTE}, level {level}, target {target} taken"
             logger.warning(
                 "%s: attribute target %s is taken, left blank", column, target
@@ -1158,7 +1159,7 @@ def _map_attributes(
             continue
         row.role, row.target_column = "attribute", target
         row.note = f"{CONFIDENCE_ATTRIBUTE}, level {level}"
-        taken.add(target)
+        taken.add(target.lower())
     dropped = [c for c in unmapped if rows[c].target_column is None]
     if dropped:
         logger.warning(

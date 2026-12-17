@@ -860,3 +860,30 @@ def test_attribute_target_taken_stays_blank(tmp_path, caplog):
         crosswalk["adm2_code"]["note"] == "attribute, level 2, target adm2_code taken"
     )
     assert "adm2_code: attribute target adm2_code is taken" in caplog.text
+
+
+def test_attribute_target_collision_ignores_case(tmp_path):
+    regions = ["Kyiv", "Lviv", "Odesa"]
+    districts = ["Sumy", "Rivne", "Lutsk", "Uzhhorod", "Chernihiv", "Zhytomyr"]
+    districts += ["Poltava", "Kharkiv", "Dnipro", "Vinnytsia", "Kherson", "Ternopil"]
+    rows = [
+        (
+            _unit_square(a1 * 4 + a2),
+            f"XY{a1:02d}",
+            regions[a1],
+            f"XY{a1:02d}{a2:02d}",
+            districts[a1 * 4 + a2],
+            ["Urban", "Rural", "Settlement"][(a1 + a2) % 3],
+        )
+        for a1 in range(3)
+        for a2 in range(4)
+    ]
+    path = tmp_path / "upper.parquet"
+    columns = ["geom", "ADM1_PCODE", "ADM1_EN", "ADM2_PCODE", "ADM2_EN", "ADM2_NAME"]
+    _write_table(path, columns, rows)
+    out = tmp_path / "upper_crosswalk.csv"
+    map(path, out)
+    crosswalk = _crosswalk(out)
+    assert crosswalk["ADM2_EN"]["target_column"] == "adm2_name"
+    assert crosswalk["ADM2_NAME"]["target_column"] == ""
+    assert crosswalk["ADM2_NAME"]["note"].endswith("target adm2_NAME taken")
