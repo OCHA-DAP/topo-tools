@@ -377,3 +377,50 @@ def test_quoted_column_names(tmp_path):
 def test_placeholder_variants(tmp_path):
     found = _report_for(tmp_path, ["N_A", "undefined"])
     assert {n for k, n in found if k == "placeholder-name"} == {"N_A", "undefined"}
+
+
+def _write_typed(path, extra):
+    """Duplicate adm2 names under one parent, plus one extra adm2 column."""
+    rows = [
+        ("XY01", "North", f"XY01{i:02d}", name, value)
+        for i, (name, value) in enumerate(
+            [("Alpha", extra[0]), ("Alpha", extra[1])]
+            + [(n, extra[i % 2]) for i, n in enumerate(_FILLER)],
+            start=1,
+        )
+    ]
+    values = ", ".join(
+        "(" + ", ".join(f"'{v}'" for v in r) + f", ST_Point({i}, 0))"
+        for i, r in enumerate(rows)
+    )
+    with duckdb.connect() as conn:
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        conn.execute(f"""
+            CREATE TABLE t AS SELECT * FROM (VALUES {values})
+            AS v(adm1_code, adm1_name, adm2_code, adm2_name, adm2_type, geom)
+        """)
+        conn.execute(f"COPY t TO '{path}'")
+
+
+def test_duplicate_reason_lists_unit_types(tmp_path):
+    path = tmp_path / "typed.parquet"
+    _write_typed(path, ["Urban", "Rural"])
+    out = tmp_path / "issues.csv"
+    detect(path, out, **_FIELDS)
+    (row,) = [r for r in _read(out) if r["kind"] == "duplicate-name"]
+    assert row["reason"].endswith("XY0101 (Urban), XY0102 (Rural)")
+
+
+def test_duplicate_reason_skips_many_valued_columns(tmp_path):
+    path = tmp_path / "ids.parquet"
+    _write_typed(path, ["ID1", "ID2"])
+    with duckdb.connect() as conn:
+        conn.execute("INSTALL spatial; LOAD spatial;")
+        conn.execute(
+            f"COPY (SELECT * REPLACE ('ID' || adm2_code AS adm2_type) "
+            f"FROM '{path}') TO '{path}'"
+        )
+    out = tmp_path / "issues.csv"
+    detect(path, out, **_FIELDS)
+    (row,) = [r for r in _read(out) if r["kind"] == "duplicate-name"]
+    assert row["reason"].endswith("XY0101, XY0102")
