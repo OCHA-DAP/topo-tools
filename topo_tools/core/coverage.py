@@ -58,10 +58,11 @@ def grid_pairs(  # noqa: PLR0913 (each param is a distinct required input)
     tol: float,
     key: str = "pid",
     right_key: str | None = None,
+    near: str | None = None,
 ) -> None:
     """Create `out` (pid, near_pid): left/right rows whose tol-padded bboxes overlap.
 
-    Joins on grid cells, counting each pair in the cell of its overlap's min corner.
+    `on` sees non-geometry columns in the cell join; `near` sees all, on kept pairs.
     """
     # A 99th-percentile-extent cell keeps both cells per row and rows per cell small;
     # points are left out, or many points would shrink it to tol under long rows.
@@ -73,31 +74,45 @@ def grid_pairs(  # noqa: PLR0913 (each param is a distinct required input)
         )
     """).fetchone()[0]
 
-    def cells(table: str, a: str) -> str:
+    # Cells leave geometry out: a continent-sized row spans millions of cells.
+    def cells(table: str) -> str:
+        cols = ", ".join(
+            f'"{n}"'
+            for n, t, *_ in conn.execute(f'DESCRIBE "{table}"').fetchall()
+            if not t.startswith("GEOMETRY")
+        )
         return f"""(
-            SELECT {a}.*, cx, cy
+            SELECT a.*, _cx, _cy
             FROM (
-                SELECT *, xmin - {tol} AS x0, ymin - {tol} AS y0,
-                       xmax + {tol} AS x1, ymax + {tol} AS y1
+                SELECT {cols}, xmin - {tol} AS _x0, ymin - {tol} AS _y0,
+                       xmax + {tol} AS _x1, ymax + {tol} AS _y1
                 FROM "{table}"
-            ) {a},
+            ) a,
             LATERAL (SELECT UNNEST(range(
-                floor({a}.x0 / {cell})::BIGINT, floor({a}.x1 / {cell})::BIGINT + 1
-            )) AS cx),
+                floor(a._x0 / {cell})::BIGINT, floor(a._x1 / {cell})::BIGINT + 1
+            )) AS _cx),
             LATERAL (SELECT UNNEST(range(
-                floor({a}.y0 / {cell})::BIGINT, floor({a}.y1 / {cell})::BIGINT + 1
-            )) AS cy)
+                floor(a._y0 / {cell})::BIGINT, floor(a._y1 / {cell})::BIGINT + 1
+            )) AS _cy)
         )"""
 
-    conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{out}" AS
-        SELECT l.{key} AS pid, r.{right_key or key} AS near_pid
-        FROM {cells(left, "l")} l JOIN {cells(right, "r")} r USING (cx, cy)
-        WHERE r.x0 <= l.x1 AND r.x1 >= l.x0 AND r.y0 <= l.y1 AND r.y1 >= l.y0
-          AND cx = floor(greatest(l.x0, r.x0) / {cell})::BIGINT
-          AND cy = floor(greatest(l.y0, r.y0) / {cell})::BIGINT
+    rk = right_key or key
+    pairs = f"""--sql
+        SELECT l.{key} AS pid, r.{rk} AS near_pid
+        FROM {cells(left)} l JOIN {cells(right)} r USING (_cx, _cy)
+        WHERE r._x0 <= l._x1 AND r._x1 >= l._x0 AND r._y0 <= l._y1 AND r._y1 >= l._y0
+          AND _cx = floor(greatest(l._x0, r._x0) / {cell})::BIGINT
+          AND _cy = floor(greatest(l._y0, r._y0) / {cell})::BIGINT
           AND ({on})
-    """)
+    """
+    if near:
+        pairs = f"""--sql
+            SELECT c.pid, c.near_pid FROM ({pairs}) c
+            JOIN "{left}" l ON l.{key} = c.pid
+            JOIN "{right}" r ON r.{rk} = c.near_pid
+            WHERE ({near})
+        """
+    conn.execute(f'CREATE OR REPLACE TABLE "{out}" AS {pairs}')
 
 
 def _near_part_pairs(  # noqa: PLR0913 (each param is a distinct required input)
@@ -1914,9 +1929,10 @@ def _build_notch_runs(conn: DuckDBPyConnection, table: str) -> None:
         "_notch_ext",
         "_notch_ext",
         "_notch_segp",
-        on=f"l.rnid <> r.rnid AND ST_DWithin(l.geom, r.geom, {r})",
+        on="l.rnid <> r.rnid",
         tol=r,
         key="sid",
+        near=f"ST_DWithin(l.geom, r.geom, {r})",
     )
     # Per segment, its length within r of the other unit minus the length touching it.
     conn.execute(f"""--sql
