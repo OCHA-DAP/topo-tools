@@ -18,8 +18,8 @@ def restore_dropped(
 ) -> None:
     """Move each dropped or unassigned fid touching no overlay polygon into table_out.
 
-    Candidates are `{table_out}_dropped`'s fids plus `unassigned`'s input_fids; the
-    restored rows, with their original geometry, are kept in `{table_out}_restored`.
+    Candidates are `{table_out}_dropped`'s fids plus `unassigned`'s input_fids, which
+    stays as is; the restored rows are kept in `{table_out}_restored`.
     """
     restored = f"{table_out}_restored"
     candidates = f'SELECT fid FROM "{table_out}_dropped"'
@@ -55,11 +55,6 @@ def restore_dropped(
     conn.execute(f"""--sql
         DELETE FROM "{table_out}_dropped" WHERE fid IN (SELECT fid FROM "{restored}")
     """)
-    if unassigned:
-        conn.execute(f"""--sql
-            DELETE FROM "{unassigned}"
-            WHERE input_fid IN (SELECT fid FROM "{restored}")
-        """)
     logger.warning(
         "%d input polygon(s) touching no overlay polygon kept as they were", count
     )

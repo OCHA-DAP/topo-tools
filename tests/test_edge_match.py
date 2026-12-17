@@ -1418,3 +1418,16 @@ def test_match_restore_dropped_keeps_unit_outside_every_overlay(
     if assign == "one":
         assert (3, "clip-empty") in kinds
     assert kept == [(True,)]
+
+
+def test_match_restore_dropped_keeps_a_file_of_only_islands(
+    synthetic_overlays, tmp_path
+):
+    """No group runs when every input polygon is unassigned; the island survives."""
+    island_path, output_path = tmp_path / "island.parquet", tmp_path / "out.parquet"
+    _write_synthetic(island_path, _INPUT_WKT[3:])
+    match(island_path, synthetic_overlays, output_path, restore_dropped=True)
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        kept = conn.execute(f"SELECT id FROM '{output_path}'").fetchall()
+    assert kept == [(4,)]

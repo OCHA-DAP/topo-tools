@@ -1633,6 +1633,17 @@ def empty_issues_sql(
     return f'SELECT * REPLACE ({source_file_expr} AS source_file) FROM "{table}_empty"'
 
 
+def not_restored_sql(conn: DuckDBPyConnection, table: str, column: str) -> str:
+    """Return a WHERE condition leaving out `{table}_restored`'s fids, or TRUE."""
+    exists = conn.execute(
+        "SELECT count(*) FROM duckdb_tables() WHERE table_name = ?",
+        [f"{table}_restored"],
+    ).fetchone()[0]
+    if not exists:
+        return "TRUE"
+    return f'{column} NOT IN (SELECT fid FROM "{table}_restored")'
+
+
 def restored_issues_sql(
     conn: DuckDBPyConnection, table: str, *, source_file_expr: str = "source_file"
 ) -> str | None:

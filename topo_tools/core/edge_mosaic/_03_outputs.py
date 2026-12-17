@@ -11,6 +11,7 @@ from topo_tools.core.coverage import (
     finalize_geometry,
     merge_micro_polygons,
     micro_issues_sql,
+    not_restored_sql,
     restored_issues_sql,
     short_source_file_sql,
     uncovered_overlay_issues_sql,
@@ -71,6 +72,7 @@ def _build_issues(  # noqa: PLR0913
                NULL::VARCHAR AS reason, {_ISSUE_COLUMNS},
                {short_source_file} AS source_file, geom
         FROM "{name}_02_unassigned"
+        WHERE {not_restored_sql(conn, table, "input_fid")}
         """)
     if fill_gaps:
         parts.append(f"""

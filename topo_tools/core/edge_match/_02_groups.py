@@ -46,6 +46,7 @@ def main(  # noqa: PLR0913
     carry_columns: list[str] | None = None,
     input_columns: list[str] | None = None,
     passthrough: bool = False,
+    allow_empty: bool = False,
 ) -> None:
     """Loop over all groups sequentially, each isolated in its own subprocess.
 
@@ -112,7 +113,14 @@ def main(  # noqa: PLR0913
     exists = conn.execute(
         "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [f"{name}_03a"]
     ).fetchone()
-    if exists is None:
+    if exists is None and allow_empty:
+        conn.execute(f"""--sql
+            CREATE TABLE "{name}_03a" AS
+            SELECT {input_select_cols}{carry_sql}, a.overlay_fid
+            FROM "{name}_input_01" c JOIN "{name}_02_assign" a ON a.input_fid = c.fid
+            WHERE FALSE
+        """)
+    elif exists is None:
         msg = f"match: no group produced any output for {name}"
         raise RuntimeError(msg)
 

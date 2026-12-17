@@ -58,6 +58,9 @@ def main(  # noqa: PLR0913
             f'"{restore}"',
             unassigned=None if passthrough else f"{name}_02_unassigned",
         )
+        if not conn.execute(f'SELECT count(*) FROM "{name}_04"').fetchall()[0][0]:
+            msg = f"match: no group produced any output for {name}"
+            raise RuntimeError(msg)
 
     if passthrough:
         conn.execute(f"""--sql

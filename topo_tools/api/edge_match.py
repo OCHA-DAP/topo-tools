@@ -271,6 +271,7 @@ def match(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         carry_columns=resolved_overlay_columns,
                         input_columns=resolved_input_columns,
                         passthrough=passthrough,
+                        allow_empty=restore_dropped,
                     )
                 elif s == "clip":
                     if not merge_resolved:
@@ -503,6 +504,7 @@ def _match_multi_file(  # noqa: C901, PLR0913, PLR0917
         carry_columns=resolved_overlay_columns,
         input_columns=resolved_input_columns,
         passthrough=passthrough,
+        allow_empty=restore_dropped,
     )
     clip.main(
         conn,
