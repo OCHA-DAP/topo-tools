@@ -161,7 +161,9 @@ https://astral.sh/uv/install.ps1 | iex"` on Windows).
    The highest-numbered stage with its defining output present marks the
    last completed stage; resume at the next one. No stage folders yet
    (only `00a_old/`/`00b_new/`): start at stage 1. When `06_packaging/` is
-   complete, go to [Candidates](#candidates).
+   complete, go to [Candidates](#candidates), unless the newest candidate
+   in `03_outputs/{iso3}/{version}/` is newer than every file in
+   `06_packaging/`: then say it's already exported and stop.
 5. If starting at stage 1 (no stage folders exist yet, per step 4), inspect
    the source file(s) in `00b_new/` before proposing stage 1. For a
    multi-layer archive (GDB, GPKG), list layers first. For each candidate
