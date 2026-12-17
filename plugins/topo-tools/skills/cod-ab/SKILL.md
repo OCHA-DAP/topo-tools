@@ -443,7 +443,9 @@ and leave its `gap` rows unreviewed.
 
 ## Candidates
 
-After stage 6, export each release candidate (`rc`) sent for review:
+After stage 6, ask whether the result is about to be shared for review.
+If not, stop: `06_packaging/` holds the result, and a rerun replaces it.
+If so, export it as a release candidate (`rc`):
 
 1. Set `{NN}` to the next candidate number after the highest in
    `03_outputs/{iso3}/{version}/`, starting at `01`. Never overwrite an
