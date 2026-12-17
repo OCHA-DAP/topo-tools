@@ -123,6 +123,28 @@ def gaul_code(working: Path, iso3: str, record: dict) -> str:
     return found[0]
 
 
+def _log_replaced(
+    conn: duckdb.DuckDBPyConnection,
+    path: Path,
+    srcid: str,
+    gaul: str,
+    columns: list[str],
+) -> None:
+    """Warn about every value in srcid other than gaul, which replaces it."""
+    if srcid not in columns:
+        return
+    replaced = [
+        r[0]
+        for r in conn.execute(
+            f"SELECT DISTINCT \"{srcid}\"::VARCHAR FROM '{path}' "
+            f'WHERE "{srcid}"::VARCHAR IS DISTINCT FROM ?',
+            [gaul],
+        ).fetchall()
+    ]
+    if replaced:
+        log.warning("%s: %s %s replaced by %s", path.name, srcid, replaced, gaul)
+
+
 def write_names(  # noqa: PLR0913
     path: Path,
     *,
@@ -170,6 +192,7 @@ def write_names(  # noqa: PLR0913
     )
     srcid = f"{code0}1"
     values[srcid] = gaul
+    _log_replaced(conn, path, srcid, gaul, columns)
     # Missing name columns go right before the code column, the GAUL code after it.
     select, params = [], []
     for column in columns:
