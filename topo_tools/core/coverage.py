@@ -1633,6 +1633,28 @@ def empty_issues_sql(
     return f'SELECT * REPLACE ({source_file_expr} AS source_file) FROM "{table}_empty"'
 
 
+def restored_issues_sql(
+    conn: DuckDBPyConnection, table: str, *, source_file_expr: str = "source_file"
+) -> str | None:
+    """Return a SELECT of `restored` rows over `{table}_restored`, or None if empty."""
+    exists = conn.execute(
+        "SELECT count(*) FROM duckdb_tables() WHERE table_name = ?",
+        [f"{table}_restored"],
+    ).fetchone()[0]
+    if (
+        not exists
+        or not conn.execute(f'SELECT count(*) FROM "{table}_restored"').fetchone()[0]
+    ):
+        return None
+    return f"""
+        SELECT 'restored-' || fid AS key, 'restored' AS kind, fid::BIGINT AS unit_a,
+               NULL::BIGINT AS overlay_fid,
+               'no overlay polygon overlaps it; kept with its own geometry' AS reason,
+               FALSE AS fixed, {source_file_expr}::VARCHAR AS source_file, geom
+        FROM "{table}_restored"
+    """
+
+
 def finalize_geometry(  # noqa: PLR0913 (each param is a distinct required input)
     conn: DuckDBPyConnection,
     table: str,

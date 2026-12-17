@@ -11,6 +11,7 @@ from topo_tools.core.coverage import (
     finalize_geometry,
     merge_micro_polygons,
     micro_issues_sql,
+    restored_issues_sql,
     short_source_file_sql,
     uncovered_overlay_issues_sql,
 )
@@ -90,6 +91,8 @@ def _build_issues(  # noqa: PLR0913
         parts.append(micro)
     if empty := empty_issues_sql(conn, table, source_file_expr=short_source_file):
         parts.append(empty)
+    if restored := restored_issues_sql(conn, table, source_file_expr=short_source_file):
+        parts.append(restored)
     if code_join:
         parts.append(
             assign_issue_rows_sql(
@@ -162,6 +165,7 @@ def main(  # noqa: PLR0913
         conn.execute(f'DROP TABLE IF EXISTS "{name}_02_assign"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_02_unassigned"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_03_dropped"')
+        conn.execute(f'DROP TABLE IF EXISTS "{name}_03_restored"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_03_detached"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_03_cover"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_03"')

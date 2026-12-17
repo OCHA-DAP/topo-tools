@@ -1875,3 +1875,51 @@ def test_original_bboxes_warns_on_world_clip(tmp_path, caplog):
         ((_, bbox),) = _original_bboxes(conn, [path])
     assert f"{path}: fitted 1 feature(s)" in caplog.text
     assert bbox == (-180, 0, 180, 1)
+
+
+def test_mosaic_restore_dropped_keeps_unit_outside_every_overlay(
+    synthetic_inputs, synthetic_overlays, tmp_path
+):
+    """Input 4 touches no overlay polygon, so it's restored; input 3 crosses B."""
+    output_path, issues_path = tmp_path / "out.parquet", tmp_path / "issues.parquet"
+    mosaic(
+        synthetic_inputs,
+        synthetic_overlays,
+        output_path,
+        issues_path,
+        restore_dropped=True,
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        kinds = conn.execute(
+            f"SELECT unit_a, kind FROM '{issues_path}' ORDER BY ALL"
+        ).fetchall()
+        kept = conn.execute(
+            "SELECT ST_Equals(geometry, ST_GeomFromText("
+            "'POLYGON((100 80, 101 80, 101 81, 100 81, 100 80))')) "
+            f"FROM '{output_path}' WHERE id = 4"
+        ).fetchall()
+    assert kinds == [(3, "clip-empty"), (4, "restored")]
+    assert kept == [(True,)]
+
+
+def test_mosaic_multi_file_restores_an_island_file(synthetic_overlays, tmp_path):
+    """A second file holding only a far island has no winner and is restored."""
+    main_path, island_path = tmp_path / "main.parquet", tmp_path / "island.parquet"
+    _write_synthetic(main_path, _INPUT_WKT[:2])
+    _write_synthetic(island_path, _INPUT_WKT[3:])
+    output_path, issues_path = tmp_path / "out.parquet", tmp_path / "issues.parquet"
+    mosaic(
+        [main_path, island_path],
+        synthetic_overlays,
+        output_path,
+        issues_path,
+        restore_dropped=True,
+    )
+    with duckdb.connect() as conn:
+        conn.execute("LOAD spatial")
+        kinds = conn.execute(f"SELECT kind FROM '{issues_path}'").fetchall()
+        kept = conn.execute(f"SELECT count(*) FROM '{output_path}' WHERE id = 4")
+        kept = kept.fetchall()
+    assert ("restored",) in kinds
+    assert kept == [(1,)]

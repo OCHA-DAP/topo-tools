@@ -11,6 +11,7 @@ from topo_tools.core.coverage import (
     finalize_geometry,
     merge_micro_polygons,
     micro_issues_sql,
+    restored_issues_sql,
     short_source_file_sql,
     uncovered_overlay_issues_sql,
 )
@@ -75,6 +76,8 @@ def _build_issues(  # noqa: PLR0913
     ]
     if not clean:
         parts.append(f'SELECT * FROM "{name}_04_invalid"')
+    if restored := restored_issues_sql(conn, table, source_file_expr=short_source_file):
+        parts.append(restored)
     if passthrough:
         parts.append(f"""
         SELECT 'passthrough-' || input_fid AS key, 'passthrough' AS kind,
@@ -166,6 +169,7 @@ def main(  # noqa: PLR0913
         conn.execute(f'DROP TABLE IF EXISTS "{name}_02_unassigned"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_03b"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_04_dropped"')
+        conn.execute(f'DROP TABLE IF EXISTS "{name}_04_restored"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_04_detached"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_04_cover"')
         conn.execute(f'DROP TABLE IF EXISTS "{name}_04"')

@@ -2230,6 +2230,14 @@ def code_update(  # noqa: PLR0913, PLR0917
     help="Skip the final coverage clean, for runs too large for it. Seams between "
     "overlay polygons stay in the output, reported as invalid-edge issue rows.",
 )
+@click.option(
+    "--restore-dropped",
+    envvar="RESTORE_DROPPED",
+    is_flag=True,
+    help="Keep an input polygon that no overlay polygon overlaps, such as a small "
+    "island the overlay misses, with its own geometry instead of dropping it. "
+    "Each is reported as a restored issue row.",
+)
 @_add_fill_options
 def edge_match(  # noqa: PLR0913, PLR0917
     input_file: str,
@@ -2254,6 +2262,7 @@ def edge_match(  # noqa: PLR0913, PLR0917
     fill: tuple[str, ...],
     assign: str,
     no_clean: bool,  # noqa: FBT001
+    restore_dropped: bool,  # noqa: FBT001
     fill_schema: bool,  # noqa: FBT001
     name_field: str | None,
     code_field: str | None,
@@ -2344,6 +2353,7 @@ def edge_match(  # noqa: PLR0913, PLR0917
             fill=_parse_pairs(fill, "--fill", "input_column=overlay_column"),
             assign=assign,
             clean=not no_clean,
+            restore_dropped=restore_dropped,
             fill_schema=fill_schema,
             name_field=name_field,
             code_field=code_field,
@@ -2458,6 +2468,14 @@ def edge_match(  # noqa: PLR0913, PLR0917
     help="Skip the final coverage clean, for runs too large for it. Seams between "
     "overlay polygons stay in the output, reported as invalid-edge issue rows.",
 )
+@click.option(
+    "--restore-dropped",
+    envvar="RESTORE_DROPPED",
+    is_flag=True,
+    help="Keep an input polygon that no overlay polygon overlaps, such as a small "
+    "island the overlay misses, with its own geometry instead of dropping it. "
+    "Each is reported as a restored issue row.",
+)
 @_add_fill_options
 def edge_mosaic(  # noqa: PLR0913, PLR0917
     input_file: str,
@@ -2482,6 +2500,7 @@ def edge_mosaic(  # noqa: PLR0913, PLR0917
     prefer: str | None,
     fill: tuple[str, ...],
     no_clean: bool,  # noqa: FBT001
+    restore_dropped: bool,  # noqa: FBT001
     fill_schema: bool,  # noqa: FBT001
     name_field: str | None,
     code_field: str | None,
@@ -2563,6 +2582,7 @@ def edge_mosaic(  # noqa: PLR0913, PLR0917
             prefer=prefer,
             fill=_parse_pairs(fill, "--fill", "input_column=overlay_column"),
             clean=not no_clean,
+            restore_dropped=restore_dropped,
             fill_schema=fill_schema,
             name_field=name_field,
             code_field=code_field,

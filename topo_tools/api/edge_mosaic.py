@@ -62,6 +62,7 @@ _STEP_TABLES = {
     "clip": [
         "{n}_03",
         "{n}_03_dropped",
+        "{n}_03_restored",
         "{n}_03_detached",
         "{n}_03_cover",
         "{n}_02_gap_fill",
@@ -98,6 +99,7 @@ def mosaic(  # noqa: C901, PLR0912, PLR0913, PLR0915
     code_field: str | None = None,
     depth_column: str = "level",
     original_paths: str | Path | list[str | Path] | None = None,
+    restore_dropped: bool = False,
 ) -> None:
     """Fit one or more already-extended input layers into a new overlay layer."""
     if match_column is not None and (overlay_match_column or input_match_column):
@@ -199,6 +201,7 @@ def mosaic(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 code_field=code_field,
                 depth_column=depth_column,
                 originals=originals,
+                restore_dropped=restore_dropped,
             )
         else:
             resolved_overlay_columns: list[str] | None = None
@@ -223,7 +226,7 @@ def mosaic(  # noqa: C901, PLR0912, PLR0913, PLR0915
                             keyless=keyless,
                         )
                         _warn_keyless(keyless)
-                    if passthrough:
+                    if passthrough or restore_dropped:
                         create_lookup_copy(
                             conn, f"{name}_overlay_01", f"{name}_overlay_full"
                         )
@@ -281,6 +284,7 @@ def mosaic(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         original_table=_paired_original(conn, name)
                         if originals
                         else None,
+                        restore=f"{name}_overlay_full" if restore_dropped else None,
                     )
                     if passthrough:
                         fill_unmatched_overlays(
@@ -534,6 +538,7 @@ def _mosaic_multi_file(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917
     code_field: str | None,
     depth_column: str,
     originals: list[Path | str],
+    restore_dropped: bool = False,
 ) -> None:
     """Assign/clip one input file at a time against one already-loaded overlay layer."""
     load_overlay(conn, name, overlay_path, require_coverage=True)
@@ -581,6 +586,8 @@ def _mosaic_multi_file(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917
         f"{name}_03_iter_detached": f"{name}_03_detached",
         f"{name}_03_iter_cover": f"{name}_03_cover",
     }
+    if restore_dropped:
+        spilled[f"{name}_03_iter_restored"] = f"{name}_03_restored"
     spill_dir = tmp_dir_path / f"{name}_spill"
     shutil.rmtree(spill_dir, ignore_errors=True)
     assigned = (
@@ -653,6 +660,7 @@ def _mosaic_multi_file(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917
                 raise_if_empty=False,
                 original_table=_paired_original(conn, name) if originals else None,
                 tiles=tiles,
+                restore=f"{name}_overlay_full" if restore_dropped else None,
             )
 
             for table in spilled:
@@ -662,6 +670,7 @@ def _mosaic_multi_file(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917
             conn.execute(f'DROP TABLE IF EXISTS "{name}_03_iter_dropped"')
             conn.execute(f'DROP TABLE IF EXISTS "{name}_03_iter_detached"')
             conn.execute(f'DROP TABLE IF EXISTS "{name}_03_iter_cover"')
+            conn.execute(f'DROP TABLE IF EXISTS "{name}_03_iter_restored"')
     finally:
         _warn_keyless(keyless)
     if not debug:
