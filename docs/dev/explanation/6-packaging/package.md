@@ -52,7 +52,10 @@ by design, and over a global layer its overlap scan runs out of memory. A
 check inside a stage broke and the stage's other checks still ran.
 
 The summary is built in an in-memory DuckDB table from the written
-reports, one `GROUP BY` per report. `topo-detect`'s report has no severity
+reports, one `GROUP BY` per report. The points and capitals reports exist
+only after packaging, so their counts are added to the written summary
+then; a reference point placed on its unit's centre is one `auto-placed`
+count there, its location kept in the report itself. `topo-detect`'s report has no severity
 column, so each kind gets one: an overlap or a micro-polygon is an error,
 but a gap is a warning, since a gap may be a real hole in the layer (a
 lake, an enclave). Any error row stops `package` before it writes an

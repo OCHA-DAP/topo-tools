@@ -156,6 +156,13 @@ def test_package_writes_capitals(polygons, clean_capitals, tmp_path):
         ("P2",),
     ]
     assert (tmp_path / "web" / "admin2_capitals_issues.parquet").exists()
+    summary = _read(
+        tmp_path / "web" / "admin2_validate_summary.csv",
+        "stage, kind, severity, count",
+    )
+    assert ("capitals", "auto-placed", "warn", 1) in summary
+    assert ("capitals", "duplicate-row", "warn", 1) in summary
+    assert not any(row[0] == "points" for row in summary)
 
 
 @pytest.mark.parametrize(
@@ -213,3 +220,51 @@ def test_admin_name_differing_from_its_unit_is_warned(tmp_path):
         "kind, severity, level, pcode, supplied_name, unit_name",
     )
     assert issues == [("name-mismatch", "warn", 1, "P1", "Q1", "P1")]
+
+
+def test_package_summary_counts_capital_errors(polygons, bad_capitals, tmp_path):
+    package(
+        polygons,
+        str(tmp_path / "web" / "{x}.parquet"),
+        *_FIELDS,
+        capitals=bad_capitals,
+        block=False,
+    )
+    summary = _read(
+        tmp_path / "web" / "admin2_validate_summary.csv",
+        "stage, kind, severity, count",
+    )
+    assert ("capitals", "duplicate", "error", 2) in summary
+
+
+def test_package_summary_has_no_issues_row_for_clean_capitals(polygons, tmp_path):
+    capitals = tmp_path / "capitals.parquet"
+    _capitals(capitals, [(1, "North", "p1", "a1", None, 2, 3)])
+    package(
+        polygons,
+        str(tmp_path / "web" / "{x}.parquet"),
+        *_FIELDS,
+        capitals=capitals,
+        block=False,
+    )
+    summary = _read(
+        tmp_path / "web" / "admin2_validate_summary.csv", "stage, count, reason"
+    )
+    assert ("capitals", 0, "no issues") in summary
+
+
+def test_package_summary_ignores_a_stale_capitals_report(polygons, tmp_path):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "admin2_capitals_issues.parquet").write_bytes(b"stale")
+    with pytest.raises(duckdb.IOException):
+        package(
+            polygons,
+            str(web / "{x}.parquet"),
+            *_FIELDS,
+            capitals=tmp_path / "missing.parquet",
+            block=False,
+            overwrite=True,
+        )
+    summary = _read(web / "admin2_validate_summary.csv", "stage")
+    assert ("capitals",) not in summary
