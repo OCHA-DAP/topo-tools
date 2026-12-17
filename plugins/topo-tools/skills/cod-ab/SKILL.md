@@ -381,9 +381,10 @@ and leave its `gap` rows unreviewed.
    then rerun.
 6. [Packaging](https://raw.githubusercontent.com/OCHA-DAP/topo-tools/main/docs/pages/6-packaging/how-to.md)
 
-   Admin0 is always an output. Clear `06_packaging/` first whenever this
-   stage reruns, then package the name-cleaned file in `05_names/` as
-   `{iso3}_admin{n}` (polygons, points and lines).
+   Admin0 is always an output. Before the stage's first `package` call,
+   clear `06_packaging/`, then package the name-cleaned file in
+   `05_names/` as `{iso3}_admin{n}` (polygons, points and lines).
+   Rerunning one stopped call doesn't clear it.
 
    When `00a_old/{iso3}_adminlines.parquet` exists, pass it to every
    `package` call with `--reference-lines`, so the admin0 lines carry their
