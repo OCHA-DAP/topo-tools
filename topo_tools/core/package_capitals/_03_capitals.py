@@ -58,40 +58,38 @@ def _rewrite_codes(
 
 
 def _parent_columns(conn: DuckDBPyConnection, ln: Link) -> dict[int, str]:
-    """Find each unmatched level's column by its value starting every child code."""
+    """Find an unmatched coarsest level's column: its value starts each child code."""
     per = dict(conn.execute(f'SELECT * FROM "{ln.per_level}"').fetchall())
+    level = min(ln.levels)
+    child = per.get(level + 1)
+    if level in per or child is None:
+        return {}
     text = [
         c
         for c, t, *_ in conn.execute(f'DESCRIBE "{ln.ref}"').fetchall()
         if t == "VARCHAR" and c not in per.values()
     ]
-    found: dict[int, str] = {}
-    for level in sorted(ln.levels, reverse=True):
-        child = found.get(level + 1, per.get(level + 1))
-        if level in per or child is None:
-            continue
-        nested = [
-            c
-            for c in text
-            if c != child
-            and conn.execute(f"""--sql
-                SELECT count(*) > 0 AND bool_and(coalesce(
-                    length("{c}") < length("{child}")
-                    AND starts_with("{child}", "{c}"), false))
-                FROM "{ln.ref}" WHERE nullif(trim("{child}"), '') IS NOT NULL
-            """).fetchall()[0][0]
-        ]
-        if len(nested) == 1:
-            found[level] = nested[0]
-        else:
-            logger.warning(
-                "no single level-%d code column nests the level-%d codes (%s), "
-                "kept as supplied",
-                level,
-                level + 1,
-                nested,
-            )
-    return found
+    nested = [
+        c
+        for c in text
+        if conn.execute(f"""--sql
+            SELECT count(*) > 0 AND bool_and(coalesce(
+                nullif(trim("{c}"), '') IS NOT NULL
+                AND length("{c}") < length("{child}")
+                AND starts_with("{child}", "{c}"), false))
+            FROM "{ln.ref}" WHERE nullif(trim("{child}"), '') IS NOT NULL
+        """).fetchall()[0][0]
+    ]
+    if len(nested) == 1:
+        return {level: nested[0]}
+    logger.warning(
+        "no single level-%d code column nests the level-%d codes (%s), "
+        "kept as supplied",
+        level,
+        level + 1,
+        nested,
+    )
+    return {}
 
 
 def _rewrite_parent_codes(  # noqa: PLR0913, PLR0917
@@ -105,8 +103,8 @@ def _rewrite_parent_codes(  # noqa: PLR0913, PLR0917
 ) -> None:
     """Replace each nested parent code with the unit containing its children."""
     per = dict(conn.execute(f'SELECT * FROM "{ln.per_level}"').fetchall())
-    for level in sorted(parents, reverse=True):
-        col, child = parents[level], parents.get(level + 1, per.get(level + 1))
+    for level, col in parents.items():
+        child = per[level + 1]
         conn.execute(f"""--sql
             UPDATE "{out}" SET "{col}" = m.new
             FROM (

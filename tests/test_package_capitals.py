@@ -178,3 +178,11 @@ def test_parent_code_found_by_nesting(polygons, tmp_path, caplog, parents, expec
     assert [r[0] for r in rows] == ["A1", "A2", "B1"]
     warned = "no single level-1 code column" in caplog.text
     assert warned == (expected[0] == "x")
+
+
+def test_blank_column_never_nests(polygons, tmp_path, caplog):
+    caps, out = tmp_path / "capitals.parquet", tmp_path / "out.parquet"
+    _capitals(caps, [(2, "Town a1", "", "a1", None, 2, 3)])
+    package_capitals(polygons, caps, out, *_FIELDS)
+    assert _read(out, "adm1_pcode, loc_pcode") == [("", "A1")]
+    assert "no single level-1 code column nests the level-2 codes ([])" in caplog.text
