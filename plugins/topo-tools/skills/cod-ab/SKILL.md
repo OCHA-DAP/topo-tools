@@ -479,8 +479,8 @@ If so, export it as a release candidate (`rc`):
    `validate_name`, plus `validate_points` for
    `{stem}_points_issues.parquet` and `validate_capitals` for
    `{stem}_capitals_issues.parquet` and `validate_polygons_admin{n}` for
-   `{iso3}_admin{n}_issues.parquet`, a supplemental layer's with
-   `_admin{n}` appended (`validate_topo_admin4`).
+   `{iso3}_admin{n}_issues.parquet`, a supplemental layer's `package`
+   stage reports with `_admin{n}` appended (`validate_topo_admin4`).
 
 For a file returned by the reviewer (step 3 of Setup), ask which stage it
 re-enters at, place it there as GeoParquet or CSV, and rerun from that
